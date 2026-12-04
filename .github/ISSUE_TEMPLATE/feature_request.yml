@@ -1,0 +1,21 @@
+name: Idea / Feature request
+description: Suggest something for the mod, or offer to work on part of the roadmap.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+      description: Hook points, references to other VR mods (mention their licence), anything you know.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Help
+      options:
+        - label: I'd like to work on this myself.

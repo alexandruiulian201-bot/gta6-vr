@@ -1,0 +1,233 @@
+//! Settings: `viper_vr_host.toml` (plain `key = value` lines, `#` comments), read at start and
+//! again whenever the file changes. Missing or unreadable values keep their defaults.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, RwLock};
+use std::time::SystemTime;
+
+/// What is shown in the headset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// The game's picture around the head while the mod turns the game camera with the head, a
+    /// flat screen in front otherwise (menus, cutscenes, VR off in the game).
+    Auto,
+    /// Always the flat screen.
+    Screen,
+    /// Always around the head (for tests).
+    Vr,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Config {
+    pub enabled: bool,
+    pub mode: Mode,
+    /// How many presented frames ago the game applied the head pose a presented picture was drawn
+    /// with (the title's and Darner's pipeline).
+    pub delay_frames: u32,
+    /// Vertical field of view asked of the game, degrees; 0: the headset's, times `fov_margin`.
+    pub fov_v_deg: f32,
+    pub fov_margin: f32,
+    /// Multiplies the size the picture is shown at (1: as the field of view says).
+    pub image_scale: f32,
+    /// The game's field-of-view number is the horizontal one (false: vertical).
+    pub fov_horizontal: bool,
+    /// The flat screen: metres in front, and its width in metres.
+    pub screen_distance: f32,
+    pub screen_width: f32,
+    /// The head pose given to the game is predicted this many ms past the next displayed frame.
+    pub predict_ms: f32,
+    /// A line of counters in the log every 10 s.
+    pub stats: bool,
+    /// Ctrl+Alt+PageUp/PageDown (delay), Left/Right (size), Home (screen in front again),
+    /// End (mode).
+    pub hotkeys: bool,
+}
+
+impl Config {
+    pub(crate) const DEFAULT: Config = Config {
+        enabled: true,
+        mode: Mode::Auto,
+        delay_frames: 1,
+        fov_v_deg: 0.0,
+        fov_margin: 1.10,
+        image_scale: 1.0,
+        fov_horizontal: false,
+        screen_distance: 2.2,
+        screen_width: 3.2,
+        predict_ms: 0.0,
+        stats: true,
+        hotkeys: true,
+    };
+}
+
+static CONFIG: RwLock<Config> = RwLock::new(Config::DEFAULT);
+/// `delay_frames`, for the present hook (read without a lock).
+static DELAY: AtomicU32 = AtomicU32::new(Config::DEFAULT.delay_frames);
+static STAMP: Mutex<Option<SystemTime>> = Mutex::new(None);
+/// `runtime_json`: the manifest of the OpenXR runtime to use instead of the system's active one.
+static RUNTIME_JSON: RwLock<String> = RwLock::new(String::new());
+
+pub(crate) const MAX_DELAY: u32 = 8;
+
+pub(crate) fn get() -> Config {
+    CONFIG.read().map(|c| *c).unwrap_or(Config::DEFAULT)
+}
+
+/// The OpenXR runtime manifest the settings name ("": the system's active runtime).
+pub(crate) fn runtime_json() -> String {
+    RUNTIME_JSON.read().map(|s| s.clone()).unwrap_or_default()
+}
+
+pub(crate) fn delay_frames() -> u32 {
+    DELAY.load(Ordering::Relaxed)
+}
+
+/// Changes settings at run time (hotkeys); the file is not written.
+pub(crate) fn update(f: impl FnOnce(&mut Config)) -> Config {
+    let mut c = match CONFIG.write() {
+        Ok(c) => c,
+        Err(e) => e.into_inner(),
+    };
+    f(&mut c);
+    c.delay_frames = c.delay_frames.min(MAX_DELAY);
+    c.image_scale = c.image_scale.clamp(0.5, 2.0);
+    DELAY.store(c.delay_frames, Ordering::Relaxed);
+    *c
+}
+
+fn parse_bool(v: &str) -> Option<bool> {
+    match v.to_ascii_lowercase().as_str() {
+        "true" | "1" | "si" | "sí" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_f32(v: &str, min: f32, max: f32) -> Option<f32> {
+    v.replace(',', ".").parse::<f32>().ok().filter(|x| x.is_finite()).map(|x| x.clamp(min, max))
+}
+
+pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
+    let mut c = Config::DEFAULT;
+    let mut runtime = String::new();
+    let mut bad = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() || line.starts_with('#') || line.starts_with('[') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            bad.push(format!("line {}: expected `key = value`", i + 1));
+            continue;
+        };
+        let k = k.trim().to_ascii_lowercase();
+        // A trailing comment, then quotes.
+        let v = v.split('#').next().unwrap_or("").trim().trim_matches('"').trim();
+        let ok = match k.as_str() {
+            "enabled" => parse_bool(v).map(|x| c.enabled = x).is_some(),
+            "mode" => match v.to_ascii_lowercase().as_str() {
+                "auto" => {
+                    c.mode = Mode::Auto;
+                    true
+                }
+                "screen" | "pantalla" => {
+                    c.mode = Mode::Screen;
+                    true
+                }
+                "vr" => {
+                    c.mode = Mode::Vr;
+                    true
+                }
+                _ => false,
+            },
+            "delay_frames" => v.parse::<u32>().ok().map(|x| c.delay_frames = x.min(MAX_DELAY)).is_some(),
+            "fov_v_deg" => parse_f32(v, 0.0, 120.0).map(|x| c.fov_v_deg = x).is_some(),
+            "fov_margin" => parse_f32(v, 0.8, 1.5).map(|x| c.fov_margin = x).is_some(),
+            "image_scale" => parse_f32(v, 0.5, 2.0).map(|x| c.image_scale = x).is_some(),
+            "fov_horizontal" => parse_bool(v).map(|x| c.fov_horizontal = x).is_some(),
+            "screen_distance" => parse_f32(v, 0.5, 10.0).map(|x| c.screen_distance = x).is_some(),
+            "screen_width" => parse_f32(v, 0.5, 20.0).map(|x| c.screen_width = x).is_some(),
+            "predict_ms" => parse_f32(v, 0.0, 200.0).map(|x| c.predict_ms = x).is_some(),
+            "stats" => parse_bool(v).map(|x| c.stats = x).is_some(),
+            "hotkeys" => parse_bool(v).map(|x| c.hotkeys = x).is_some(),
+            "runtime_json" => {
+                // A Windows path: taken whole (a `#` in it is not a comment).
+                runtime = line.split_once('=').map(|(_, v)| v.trim().trim_matches('"').trim().to_string()).unwrap_or_default();
+                true
+            }
+            _ => false,
+        };
+        if !ok {
+            bad.push(format!("line {}: `{}` not understood", i + 1, line));
+        }
+    }
+    (c, runtime, bad)
+}
+
+/// Reads the settings file if it is new or has changed. `first`: log the settings even when
+/// there is no file.
+pub(crate) fn load(first: bool) {
+    let path = crate::logger::dir().join("viper_vr_host.toml");
+    let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    {
+        let Ok(mut last) = STAMP.lock() else { return };
+        if !first && *last == stamp {
+            return;
+        }
+        *last = stamp;
+    }
+    let (c, runtime, bad) = match std::fs::read_to_string(&path) {
+        Ok(text) => parse(&text),
+        Err(_) => (Config::DEFAULT, String::new(), Vec::new()),
+    };
+    if let Ok(mut r) = RUNTIME_JSON.write() {
+        *r = runtime.clone();
+    }
+    for b in bad {
+        crate::log!("settings: {b}");
+    }
+    let c = update(|cur| *cur = c);
+    crate::log!(
+        "settings ({}): enabled={} mode={:?} delay_frames={} fov_v_deg={} fov_margin={} image_scale={} fov_horizontal={} screen={}m at {}m predict_ms={} stats={} hotkeys={} runtime_json={}",
+        if stamp.is_some() { "viper_vr_host.toml" } else { "defaults, no viper_vr_host.toml" },
+        c.enabled,
+        c.mode,
+        c.delay_frames,
+        c.fov_v_deg,
+        c.fov_margin,
+        c.image_scale,
+        c.fov_horizontal,
+        c.screen_width,
+        c.screen_distance,
+        c.predict_ms,
+        c.stats,
+        c.hotkeys,
+        if runtime.is_empty() { "(the system's)" } else { runtime.as_str() }
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_values_and_reports_bad_lines() {
+        let text = "\u{feff}# VR\nenabled = si\nmode = \"pantalla\"   # flat\ndelay_frames = 99\nimage_scale = 1,25\nfov_v_deg = abc\nnonsense\nruntime_json = \"C:\\Program Files\\X #1\\rt.json\"\n";
+        let (c, runtime, bad) = parse(text);
+        assert!(c.enabled);
+        assert_eq!(c.mode, Mode::Screen);
+        assert_eq!(c.delay_frames, MAX_DELAY);
+        assert!((c.image_scale - 1.25).abs() < 1e-6);
+        assert_eq!(c.fov_v_deg, 0.0);
+        assert_eq!(runtime, "C:\\Program Files\\X #1\\rt.json");
+        assert_eq!(bad.len(), 2, "{bad:?}");
+    }
+
+    #[test]
+    fn empty_text_is_the_defaults() {
+        let (c, runtime, bad) = parse("");
+        assert_eq!(c.delay_frames, Config::DEFAULT.delay_frames);
+        assert_eq!(c.mode, Mode::Auto);
+        assert!(runtime.is_empty() && bad.is_empty());
+    }
+}

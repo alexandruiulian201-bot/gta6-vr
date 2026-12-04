@@ -1,0 +1,45 @@
+name: Bug report / Error
+description: Something doesn't work, crashes or looks wrong in the headset.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Don't attach game files, and remove personal paths (C:\Users\<you>\...) from logs.
+        Puedes escribir en español.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: viper_vr / viper_vr_host commit or release, VIper version, Darner version, game build.
+      placeholder: "viper_vr 0.3.0, host 0.1.0, VIper 0.2.22, Darner 2026.12.03.01, game 1.0.2.1"
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and VR setup
+      description: GPU, headset, streaming app and OpenXR runtime.
+      placeholder: "RTX 3080, Quest 3, Virtual Desktop (VDXR)"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: Frame generation (DLSS MFG / FSR 3 FG) and HDR are off.
+        - label: NumLock is on (Numpad0 needs it).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of `<game>\mods\viper_vr.log` and `<game>\mods\viper_vr_host.log`.
+      render: text

@@ -1,0 +1,44 @@
+# Ajustes de viper_vr_host (la parte que manda la imagen del juego a las gafas).
+# Este archivo va en la carpeta mods\ del juego. Se vuelve a leer solo al guardarlo,
+# sin cerrar el juego. Las lineas que empiezan por # no cuentan.
+
+# false = no hace nada (el juego va como siempre, sin gafas).
+enabled = true
+
+# auto    = imagen alrededor de la cabeza mientras el mod de VR esta activo (Numpad0);
+#           pantalla plana delante en menus, cinematicas o con el VR apagado.
+# pantalla = siempre pantalla plana.   vr = siempre alrededor de la cabeza (pruebas).
+mode = auto
+
+# Cuantos fotogramas tarda el juego en mostrar lo que el mod ha girado. Si al mover la
+# cabeza la imagen "tiembla" o va a saltitos, prueba 0, 1, 2 o 3.
+# En el juego: Ctrl+Alt+RePag sube, Ctrl+Alt+AvPag baja.
+delay_frames = 2
+
+# Tamano con que se ve la imagen (1 = el que le toca). Si al girar la cabeza el mundo
+# parece moverse contigo o en contra, ajusta esto.
+# En el juego: Ctrl+Alt+Derecha agranda, Ctrl+Alt+Izquierda encoge.
+image_scale = 1.0
+
+# Campo de vision vertical que se pide al juego, en grados. 0 = el de las gafas por fov_margin.
+fov_v_deg = 0
+fov_margin = 1.10
+
+# true si el numero de campo de vision del juego resultara ser el horizontal.
+fov_horizontal = false
+
+# Pantalla plana: distancia y ancho en metros. Ctrl+Alt+Inicio la vuelve a poner delante.
+screen_distance = 2.2
+screen_width = 3.2
+
+# Adelanta la pose que se da al juego (milisegundos). 0 = sin adelanto.
+predict_ms = 0
+
+# Una linea de contadores en mods\viper_vr_host.log cada 10 segundos.
+stats = true
+
+# Teclas Ctrl+Alt+RePag/AvPag, Izquierda/Derecha, Inicio, Fin (Fin cambia de modo).
+hotkeys = true
+
+# Solo si hay que forzar un runtime de OpenXR distinto del activo en Windows:
+# runtime_json = "C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json"

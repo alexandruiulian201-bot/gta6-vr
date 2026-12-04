@@ -1,0 +1,34 @@
+# Build output
+target/
+**/*.rs.bk
+
+# Built binaries: never commit them, releases are built from source
+*.dll
+*.exe
+*.pdb
+*.lib
+*.exp
+
+# Game files, dumps and archives
+*.rpf
+*.xex
+*.xvd
+*.msixvc
+*.zip
+*.7z
+*.rar
+
+# Logs and local settings of the game folder
+*.log
+viper.toml
+darner.toml
+
+# Local backups (file.antes-<reason>) and editor/OS junk
+*.antes-*
+copias/
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

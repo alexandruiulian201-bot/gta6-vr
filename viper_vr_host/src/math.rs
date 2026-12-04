@@ -1,0 +1,156 @@
+//! Small pose maths in OpenXR's axes (+X right, +Y up, -Z ahead; quaternions x, y, z, w).
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pose {
+    pub q: [f32; 4],
+    pub p: [f32; 3],
+}
+
+impl Pose {
+    pub(crate) const IDENTITY: Pose = Pose {
+        q: [0.0, 0.0, 0.0, 1.0],
+        p: [0.0; 3],
+    };
+}
+
+/// `q` rotates `v`.
+pub(crate) fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let [x, y, z, w] = q;
+    // v + 2w(u x v) + 2 u x (u x v), with u = (x, y, z)
+    let c1 = [y * v[2] - z * v[1], z * v[0] - x * v[2], x * v[1] - y * v[0]];
+    let c2 = [y * c1[2] - z * c1[1], z * c1[0] - x * c1[2], x * c1[1] - y * c1[0]];
+    [
+        v[0] + 2.0 * (w * c1[0] + c2[0]),
+        v[1] + 2.0 * (w * c1[1] + c2[1]),
+        v[2] + 2.0 * (w * c1[2] + c2[2]),
+    ]
+}
+
+/// The heading of `q` about +Y (radians, 0 = looking down -Z, positive to the left).
+pub(crate) fn yaw_of(q: [f32; 4]) -> f32 {
+    let f = rotate(q, [0.0, 0.0, -1.0]);
+    if f[0].abs() < 1e-6 && f[2].abs() < 1e-6 {
+        return 0.0; // looking straight up or down
+    }
+    (-f[0]).atan2(-f[2])
+}
+
+/// The rotation by `yaw` about +Y.
+pub(crate) fn from_yaw(yaw: f32) -> [f32; 4] {
+    let (s, c) = (yaw * 0.5).sin_cos();
+    [0.0, s, 0.0, c]
+}
+
+pub(crate) fn is_unit(q: [f32; 4]) -> bool {
+    let n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    n.is_finite() && (n - 1.0).abs() < 0.01
+}
+
+/// The yaw-only pose a flat screen is hung from: where the head is, turned to where it looks.
+pub(crate) fn anchor_of(head: Pose) -> Pose {
+    Pose {
+        q: from_yaw(yaw_of(head.q)),
+        p: head.p,
+    }
+}
+
+/// The centre of a flat screen `distance` metres in front of `anchor`, facing it.
+pub(crate) fn screen_pose(anchor: Pose, distance: f32) -> Pose {
+    let ahead = rotate(anchor.q, [0.0, 0.0, -distance]);
+    Pose {
+        q: anchor.q,
+        p: [anchor.p[0] + ahead[0], anchor.p[1] + ahead[1], anchor.p[2] + ahead[2]],
+    }
+}
+
+/// Tangents of the half angles (horizontal, vertical) a picture of `width` x `height` drawn with
+/// the field of view `fov_deg` (vertical, or horizontal with `horizontal`) covers, times `scale`.
+pub(crate) fn fov_tangents(fov_deg: f32, width: u32, height: u32, horizontal: bool, scale: f32) -> (f32, f32) {
+    let aspect = if width > 0 && height > 0 { width as f32 / height as f32 } else { 16.0 / 9.0 };
+    let t = (fov_deg.clamp(10.0, 170.0).to_radians() * 0.5).tan();
+    let (th, tv) = if horizontal { (t, t / aspect) } else { (t * aspect, t) };
+    (th * scale, tv * scale)
+}
+
+/// `width` x `height` made to fit in `max_w` x `max_h`, keeping its shape.
+pub(crate) fn fit(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if width == 0 || height == 0 || max_w == 0 || max_h == 0 || (width <= max_w && height <= max_h) {
+        return (width.max(1), height.max(1));
+    }
+    let k = (max_w as f64 / width as f64).min(max_h as f64 / height as f64);
+    (((width as f64 * k) as u32).max(1), ((height as f64 * k) as u32).max(1))
+}
+
+/// DXGI formats the headset's swapchain may have, best first: R8G8B8A8_UNORM_SRGB,
+/// B8G8R8A8_UNORM_SRGB, R8G8B8A8_UNORM, B8G8R8A8_UNORM.
+pub(crate) const TARGET_FORMATS: [i64; 4] = [29, 91, 28, 87];
+
+pub(crate) fn choose_format(offered: &[i64]) -> Option<i64> {
+    TARGET_FORMATS.iter().copied().find(|f| offered.contains(f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)
+    }
+
+    #[test]
+    fn yaw_turns_left() {
+        let q = from_yaw(std::f32::consts::FRAC_PI_2);
+        assert!(close(rotate(q, [0.0, 0.0, -1.0]), [-1.0, 0.0, 0.0]), "90 degrees left of -Z is -X");
+        assert!((yaw_of(q) - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert!(yaw_of(Pose::IDENTITY.q).abs() < 1e-6);
+    }
+
+    #[test]
+    fn yaw_ignores_pitch() {
+        // 30 degrees up about +X, then 40 degrees left about +Y: q = yaw * pitch.
+        let (sp, cp) = (15f32.to_radians().sin(), 15f32.to_radians().cos());
+        let pitch = [sp, 0.0, 0.0, cp];
+        let yaw = from_yaw(40f32.to_radians());
+        let q = mul(yaw, pitch);
+        assert!((yaw_of(q) - 40f32.to_radians()).abs() < 1e-4);
+        assert!(is_unit(q));
+    }
+
+    #[test]
+    fn screen_hangs_in_front_of_where_the_head_looks() {
+        // Looking 90 degrees left (towards -X), tilted: the screen is 2 m towards -X, upright.
+        let tilt = mul(from_yaw(std::f32::consts::FRAC_PI_2), [0.2f32.sin(), 0.0, 0.0, 0.2f32.cos()]);
+        let anchor = anchor_of(Pose { q: tilt, p: [1.0, 1.5, 0.0] });
+        let s = screen_pose(anchor, 2.0);
+        assert!(close(s.p, [-1.0, 1.5, 0.0]), "{:?}", s.p);
+        assert!(close(rotate(s.q, [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]));
+    }
+
+    #[test]
+    fn tangents_follow_the_shape() {
+        let (th, tv) = fov_tangents(90.0, 1920, 1080, false, 1.0);
+        assert!((tv - 1.0).abs() < 1e-5 && (th - 16.0 / 9.0).abs() < 1e-4);
+        let (th, tv) = fov_tangents(90.0, 1920, 1080, true, 2.0);
+        assert!((th - 2.0).abs() < 1e-5 && (tv - 2.0 * 9.0 / 16.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn fits_and_formats() {
+        assert_eq!(fit(1920, 1080, 4096, 4096), (1920, 1080));
+        assert_eq!(fit(3840, 2160, 1920, 4096), (1920, 1080));
+        assert_eq!(choose_format(&[87, 28, 10]), Some(28));
+        assert_eq!(choose_format(&[10, 91]), Some(91));
+        assert_eq!(choose_format(&[10]), None);
+    }
+
+    fn mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+        let [ax, ay, az, aw] = a;
+        let [bx, by, bz, bw] = b;
+        [
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz,
+        ]
+    }
+}
