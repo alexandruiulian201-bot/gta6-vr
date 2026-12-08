@@ -84,19 +84,32 @@ struct Shared {
 impl Shared {
     /// Whether the mod asks, now, for the aim that keeps the body facing the view.
     fn strafe_now(&mut self) -> bool {
-        let Some(g) = crate::shm::game_state() else { return false };
+        let Some(g) = crate::shm::game_state() else {
+            return false;
+        };
         let now = Instant::now();
         if g.calls != self.game_calls {
             self.game_calls = g.calls;
             self.game_at = Some(now);
         }
-        g.flags & crate::shm::GAME_STRAFE != 0 && self.game_at.is_some_and(|t| now.duration_since(t) < STRAFE_STALE)
+        g.flags & crate::shm::GAME_STRAFE != 0
+            && self
+                .game_at
+                .is_some_and(|t| now.duration_since(t) < STRAFE_STALE)
     }
 }
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
     active: false,
-    pad: Pad { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 },
+    pad: Pad {
+        buttons: 0,
+        lt: 0,
+        rt: 0,
+        lx: 0,
+        ly: 0,
+        rx: 0,
+        ry: 0,
+    },
     last: None,
     packet: 0,
     polled: false,
@@ -132,7 +145,11 @@ pub(crate) fn install() {
     // SAFETY: the program's own import table, as in `hooks::install`.
     unsafe {
         for dll in ["xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"] {
-            let Some(get) = crate::hooks::patch_import(dll, "XInputGetState", hook_get_state as *const () as usize) else {
+            let Some(get) = crate::hooks::patch_import(
+                dll,
+                "XInputGetState",
+                hook_get_state as *const () as usize,
+            ) else {
                 continue;
             };
             ORIG_GET.store(get, Ordering::SeqCst);
@@ -200,9 +217,20 @@ unsafe extern "system" fn hook_get_state(slot: u32, state: *mut State) -> u32 {
         }
         if s.active && !s.polled {
             s.polled = true;
-            log!("pad: the game reads the Quest controllers as pad 1 (a real pad in slot 1: {})", if r == ERROR_SUCCESS { "yes, both work" } else { "none" });
+            log!(
+                "pad: the game reads the Quest controllers as pad 1 (a real pad in slot 1: {})",
+                if r == ERROR_SUCCESS {
+                    "yes, both work"
+                } else {
+                    "none"
+                }
+            );
         }
-        let real = if real_pad { to_pad(&(*state).pad) } else { Pad::default() };
+        let real = if real_pad {
+            to_pad(&(*state).pad)
+        } else {
+            Pad::default()
+        };
         let mut merged = if s.active { real.merged(s.pad) } else { real };
         if strafe {
             merged.lt = u8::MAX;
@@ -224,7 +252,10 @@ unsafe extern "system" fn hook_set_state(slot: u32, vibration: *const Vibration)
     let orig = ORIG_SET.load(Ordering::SeqCst);
     if slot == 0 && !vibration.is_null() {
         let v = *vibration;
-        RUMBLE.store(u32::from(v.low) << 16 | u32::from(v.high), Ordering::Relaxed);
+        RUMBLE.store(
+            u32::from(v.low) << 16 | u32::from(v.high),
+            Ordering::Relaxed,
+        );
     }
     let r = if orig == 0 {
         1167

@@ -88,7 +88,11 @@ pub(crate) fn right_button(down: bool) -> bool {
             dx: 0,
             dy: 0,
             data: 0,
-            flags: if down { MOUSEEVENTF_RIGHTDOWN } else { MOUSEEVENTF_RIGHTUP },
+            flags: if down {
+                MOUSEEVENTF_RIGHTDOWN
+            } else {
+                MOUSEEVENTF_RIGHTUP
+            },
             time: 0,
             extra: 0,
         },
@@ -115,7 +119,10 @@ pub fn apply(want: bool) {
         return;
     }
     // Only the call that changes the flag sends the click (hook calls run on several threads).
-    if HELD.compare_exchange(!hold, hold, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+    if HELD
+        .compare_exchange(!hold, hold, Ordering::AcqRel, Ordering::Relaxed)
+        .is_ok()
+    {
         if hold {
             PRESSES.fetch_add(1, Ordering::Relaxed);
         }
@@ -184,13 +191,22 @@ mod tests {
     #[test]
     fn the_switch_has_a_gap() {
         // 50 degrees from ahead: stays what it was.
-        let (lr, ud) = (libm::sinf(50f32.to_radians()), -libm::cosf(50f32.to_radians()));
+        let (lr, ud) = (
+            libm::sinf(50f32.to_radians()),
+            -libm::cosf(50f32.to_radians()),
+        );
         assert!(!wanted(false, lr, ud));
         assert!(wanted(true, lr, ud));
         // 30 degrees: ahead whatever it was; 70: strafing whatever it was.
-        let (lr, ud) = (libm::sinf(30f32.to_radians()), -libm::cosf(30f32.to_radians()));
+        let (lr, ud) = (
+            libm::sinf(30f32.to_radians()),
+            -libm::cosf(30f32.to_radians()),
+        );
         assert!(!wanted(true, lr, ud));
-        let (lr, ud) = (-libm::sinf(70f32.to_radians()), -libm::cosf(70f32.to_radians()));
+        let (lr, ud) = (
+            -libm::sinf(70f32.to_radians()),
+            -libm::cosf(70f32.to_radians()),
+        );
         assert!(wanted(false, lr, ud));
         // A stick pushed a little: starts at 0.30, ends below 0.15.
         assert!(!wanted(false, 0.2, 0.0));

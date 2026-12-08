@@ -91,9 +91,16 @@ fn original_code(entry: usize, prologue: &[u8], moved: Moved) -> Result<Vec<u8>,
         Moved::MovzxEaxByteRip(at) => {
             let end = at + 7;
             if end > prologue.len() || prologue[at..at + 3] != [0x0F, 0xB6, 0x05] {
-                return Err(format!("no movzx eax, byte ptr [rip+disp32] at +{at} of the prologue"));
+                return Err(format!(
+                    "no movzx eax, byte ptr [rip+disp32] at +{at} of the prologue"
+                ));
             }
-            let disp = i32::from_le_bytes([prologue[at + 3], prologue[at + 4], prologue[at + 5], prologue[at + 6]]);
+            let disp = i32::from_le_bytes([
+                prologue[at + 3],
+                prologue[at + 4],
+                prologue[at + 5],
+                prologue[at + 6],
+            ]);
             // RIP is the address of the next instruction.
             let byte = (entry + end).wrapping_add(disp as isize as usize);
             code.extend_from_slice(&prologue[..at]);
@@ -104,12 +111,23 @@ fn original_code(entry: usize, prologue: &[u8], moved: Moved) -> Result<Vec<u8>,
         }
         Moved::MovEaxDwordRip(at) | Moved::MovAlByteRip(at) => {
             // 8B 05 disp32 becomes A1 address; 8A 05 disp32 becomes A0 address.
-            let (first, moved_first, what) = if matches!(moved, Moved::MovEaxDwordRip(_)) { (0x8B, 0xA1, "mov eax, dword") } else { (0x8A, 0xA0, "mov al, byte") };
+            let (first, moved_first, what) = if matches!(moved, Moved::MovEaxDwordRip(_)) {
+                (0x8B, 0xA1, "mov eax, dword")
+            } else {
+                (0x8A, 0xA0, "mov al, byte")
+            };
             let end = at + 6;
             if end > prologue.len() || prologue[at..at + 2] != [first, 0x05] {
-                return Err(format!("no {what} ptr [rip+disp32] at +{at} of the prologue"));
+                return Err(format!(
+                    "no {what} ptr [rip+disp32] at +{at} of the prologue"
+                ));
             }
-            let disp = i32::from_le_bytes([prologue[at + 2], prologue[at + 3], prologue[at + 4], prologue[at + 5]]);
+            let disp = i32::from_le_bytes([
+                prologue[at + 2],
+                prologue[at + 3],
+                prologue[at + 4],
+                prologue[at + 5],
+            ]);
             // RIP is the address of the next instruction.
             let value = (entry + end).wrapping_add(disp as isize as usize);
             code.extend_from_slice(&prologue[..at]);
@@ -120,9 +138,16 @@ fn original_code(entry: usize, prologue: &[u8], moved: Moved) -> Result<Vec<u8>,
         Moved::VmovapsXmm0RipThroughRax(at) => {
             let end = at + 8;
             if end > prologue.len() || prologue[at..at + 4] != [0xC5, 0xF8, 0x28, 0x05] {
-                return Err(format!("no vmovaps xmm0, xmmword ptr [rip+disp32] at +{at} of the prologue"));
+                return Err(format!(
+                    "no vmovaps xmm0, xmmword ptr [rip+disp32] at +{at} of the prologue"
+                ));
             }
-            let disp = i32::from_le_bytes([prologue[at + 4], prologue[at + 5], prologue[at + 6], prologue[at + 7]]);
+            let disp = i32::from_le_bytes([
+                prologue[at + 4],
+                prologue[at + 5],
+                prologue[at + 6],
+                prologue[at + 7],
+            ]);
             // RIP is the address of the next instruction.
             let value = (entry + end).wrapping_add(disp as isize as usize);
             code.extend_from_slice(&prologue[..at]);
@@ -141,7 +166,14 @@ fn original_code(entry: usize, prologue: &[u8], moved: Moved) -> Result<Vec<u8>,
 
 impl Relay {
     pub const fn new(rva: u32, prologue: &'static [u8], moved: Moved, mark: u64) -> Relay {
-        Relay { rva, prologue, moved, mark, page: AtomicUsize::new(0), original: AtomicUsize::new(0) }
+        Relay {
+            rva,
+            prologue,
+            moved,
+            mark,
+            page: AtomicUsize::new(0),
+            original: AtomicUsize::new(0),
+        }
     }
 
     /// The slot of `page`: where the page jumps to. The game reads it (one aligned load) while
@@ -218,7 +250,10 @@ impl Relay {
             return Err("the function is already detoured by someone else".into());
         }
         if head != self.prologue {
-            return Err(format!("unexpected code at game+{:#x}: {:02x?}", self.rva, head));
+            return Err(format!(
+                "unexpected code at game+{:#x}: {:02x?}",
+                self.rva, head
+            ));
         }
         type Alloc = unsafe extern "system" fn(*const c_void, usize, u32, u32) -> *mut u8;
         let alloc = viper::host::resolve_proc("kernel32.dll", "VirtualAlloc")
@@ -232,7 +267,14 @@ impl Relay {
         }
         // jmp qword ptr [rip + (SLOT - 6)]
         let d = (SLOT - 6) as u32;
-        let jump = [0xFF, 0x25, d as u8, (d >> 8) as u8, (d >> 16) as u8, (d >> 24) as u8];
+        let jump = [
+            0xFF,
+            0x25,
+            d as u8,
+            (d >> 8) as u8,
+            (d >> 16) as u8,
+            (d >> 24) as u8,
+        ];
         core::ptr::copy_nonoverlapping(jump.as_ptr(), page as *mut u8, jump.len());
         core::ptr::copy_nonoverlapping(code.as_ptr(), (page + CODE) as *mut u8, code.len());
         Self::slot(page).store(detour, Ordering::Release);
@@ -241,7 +283,14 @@ impl Relay {
         // The original is known before the entry is patched, so a call that arrives the moment
         // it is finds it. (The patcher's own copy of the first instructions is not used.)
         self.original.store(page + CODE, Ordering::Release);
-        match viper_rt::hooks::detour_prologue(base, size, self.rva, self.prologue, page as *const c_void, None) {
+        match viper_rt::hooks::detour_prologue(
+            base,
+            size,
+            self.rva,
+            self.prologue,
+            page as *const c_void,
+            None,
+        ) {
             Ok(Some(_)) => {
                 self.page.store(page, Ordering::Release);
                 Ok("installed")
@@ -278,7 +327,10 @@ mod tests {
 
     #[test]
     fn instructions_that_run_anywhere_are_moved_as_they_are() {
-        let prologue = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x89, 0xCE, 0x48, 0x83, 0xE0, 0xF0];
+        let prologue = [
+            0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x89, 0xCE, 0x48,
+            0x83, 0xE0, 0xF0,
+        ];
         let code = original_code(0x1_4000_1000, &prologue, Moved::AsIs).unwrap();
         assert_eq!(&code[..17], &prologue);
         // jmp [rip+0] to the instruction after the moved ones.
@@ -289,7 +341,9 @@ mod tests {
     #[test]
     fn a_read_through_rip_is_moved_as_a_read_through_its_address() {
         // push rsi; push rdi; push rbx; sub rsp, 0x40; movzx eax, byte ptr [rip+0x2e68752]
-        let prologue = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0xB6, 0x05, 0x52, 0x87, 0xE6, 0x02];
+        let prologue = [
+            0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0xB6, 0x05, 0x52, 0x87, 0xE6, 0x02,
+        ];
         let entry = 0x1_4000_0000 + 0x50A_1C90;
         let code = original_code(entry, &prologue, Moved::MovzxEaxByteRip(7)).unwrap();
         assert_eq!(&code[..7], &prologue[..7]);
@@ -304,18 +358,27 @@ mod tests {
     #[test]
     fn a_register_loaded_through_rip_is_loaded_through_its_address() {
         // push r14; push rsi; push rdi; push rbp; push rbx; sub rsp, 0x30; mov eax, [rip+0x59ab5e4]
-        let prologue = [0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x05, 0xE4, 0xB5, 0x9A, 0x05];
+        let prologue = [
+            0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x05, 0xE4, 0xB5,
+            0x9A, 0x05,
+        ];
         let entry = 0x1_4000_0000 + 0x110_4BA0;
         let code = original_code(entry, &prologue, Moved::MovEaxDwordRip(10)).unwrap();
         assert_eq!(&code[..10], &prologue[..10]);
         // mov eax, [game+0x6ab0194]
         assert_eq!(code[10], 0xA1);
-        assert_eq!(&code[11..19], &(0x1_4000_0000u64 + 0x6AB_0194).to_le_bytes());
+        assert_eq!(
+            &code[11..19],
+            &(0x1_4000_0000u64 + 0x6AB_0194).to_le_bytes()
+        );
         assert_eq!(&code[19..25], &[0xFF, 0x25, 0, 0, 0, 0]);
         assert_eq!(&code[25..], &(entry as u64 + 16).to_le_bytes());
 
         // push rsi; push rdi; push rbx; sub rsp, 0x40; mov al, [rip+0x2c6df44]; mov rsi, rcx
-        let prologue = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x8A, 0x05, 0x44, 0xDF, 0xC6, 0x02, 0x48, 0x89, 0xCE];
+        let prologue = [
+            0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x8A, 0x05, 0x44, 0xDF, 0xC6, 0x02, 0x48,
+            0x89, 0xCE,
+        ];
         let entry = 0x1_4000_0000 + 0x529_C4A0;
         let code = original_code(entry, &prologue, Moved::MovAlByteRip(7)).unwrap();
         assert_eq!(&code[..7], &prologue[..7]);
@@ -327,20 +390,29 @@ mod tests {
         assert_eq!(&code[25..], &(entry as u64 + 16).to_le_bytes());
 
         // push r14; push rsi; push rdi; push rbp; push rbx; sub rsp, 0x30; vmovaps xmm0, [rip+0x2c45f0e]
-        let prologue = [0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0xC5, 0xF8, 0x28, 0x05, 0x0E, 0x5F, 0xC4, 0x02];
+        let prologue = [
+            0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0xC5, 0xF8, 0x28, 0x05,
+            0x0E, 0x5F, 0xC4, 0x02,
+        ];
         let entry = 0x1_4000_0000 + 0x52C_44F0;
         let code = original_code(entry, &prologue, Moved::VmovapsXmm0RipThroughRax(10)).unwrap();
         assert_eq!(&code[..10], &prologue[..10]);
         // mov rax, game+0x7f0a410; vmovaps xmm0, [rax]
         assert_eq!(&code[10..12], &[0x48, 0xB8]);
-        assert_eq!(&code[12..20], &(0x1_4000_0000u64 + 0x7F0_A410).to_le_bytes());
+        assert_eq!(
+            &code[12..20],
+            &(0x1_4000_0000u64 + 0x7F0_A410).to_le_bytes()
+        );
         assert_eq!(&code[20..24], &[0xC5, 0xF8, 0x28, 0x00]);
         assert_eq!(&code[24..30], &[0xFF, 0x25, 0, 0, 0, 0]);
         assert_eq!(&code[30..], &(entry as u64 + 18).to_le_bytes());
         assert!(original_code(entry, &prologue, Moved::VmovapsXmm0RipThroughRax(11)).is_err());
         assert!(original_code(entry, &prologue, Moved::MovEaxDwordRip(10)).is_err());
 
-        let prologue = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x8A, 0x05, 0x44, 0xDF, 0xC6, 0x02, 0x48, 0x89, 0xCE];
+        let prologue = [
+            0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x8A, 0x05, 0x44, 0xDF, 0xC6, 0x02, 0x48,
+            0x89, 0xCE,
+        ];
         let entry = 0x1_4000_0000 + 0x529_C4A0;
         // One named for the other, or at another place, is refused.
         assert!(original_code(entry, &prologue, Moved::MovEaxDwordRip(7)).is_err());
@@ -350,7 +422,9 @@ mod tests {
 
     #[test]
     fn a_wrong_description_is_refused() {
-        let prologue = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0xB6, 0x05, 0x52, 0x87, 0xE6, 0x02];
+        let prologue = [
+            0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0xB6, 0x05, 0x52, 0x87, 0xE6, 0x02,
+        ];
         assert!(original_code(0x1000, &prologue, Moved::MovzxEaxByteRip(6)).is_err());
         assert!(original_code(0x1000, &prologue, Moved::MovzxEaxByteRip(8)).is_err());
         assert!(original_code(0x1000, &prologue[..13], Moved::AsIs).is_err());

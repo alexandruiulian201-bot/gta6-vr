@@ -169,9 +169,23 @@ impl Mapper {
             self.shift_since.get_or_insert(now_ms);
             // The left stick is the direction pad, and the character stands still meanwhile.
             let (x, y) = (unit(t.left_stick[0]), unit(t.left_stick[1]));
-            for (value, bit) in [(y, DPAD_UP), (-y, DPAD_DOWN), (-x, DPAD_LEFT), (x, DPAD_RIGHT)] {
-                let on = value >= if self.dpad & bit != 0 { DPAD_OFF } else { DPAD_ON };
-                self.dpad = if on { self.dpad | bit } else { self.dpad & !bit };
+            for (value, bit) in [
+                (y, DPAD_UP),
+                (-y, DPAD_DOWN),
+                (-x, DPAD_LEFT),
+                (x, DPAD_RIGHT),
+            ] {
+                let on = value
+                    >= if self.dpad & bit != 0 {
+                        DPAD_OFF
+                    } else {
+                        DPAD_ON
+                    };
+                self.dpad = if on {
+                    self.dpad | bit
+                } else {
+                    self.dpad & !bit
+                };
             }
             (lx, ly) = (0, 0);
             set(t.menu, BACK);
@@ -250,7 +264,19 @@ mod tests {
     #[test]
     fn grips_have_hysteresis() {
         let mut m = Mapper::default();
-        let grip = |m: &mut Mapper, v: f32| m.map(&Touch { left_grip: v, ..Touch::default() }, 0, DEAD).buttons & LEFT_SHOULDER != 0;
+        let grip = |m: &mut Mapper, v: f32| {
+            m.map(
+                &Touch {
+                    left_grip: v,
+                    ..Touch::default()
+                },
+                0,
+                DEAD,
+            )
+            .buttons
+                & LEFT_SHOULDER
+                != 0
+        };
         assert!(!grip(&mut m, 0.5));
         assert!(grip(&mut m, 0.7));
         assert!(grip(&mut m, 0.5));
@@ -260,7 +286,10 @@ mod tests {
     #[test]
     fn short_press_of_the_right_stick_is_r3_when_let_go() {
         let mut m = Mapper::default();
-        let down = Touch { right_click: true, ..Touch::default() };
+        let down = Touch {
+            right_click: true,
+            ..Touch::default()
+        };
         let up = Touch::default();
         assert_eq!(m.map(&down, 1000, DEAD).buttons, 0);
         assert_eq!(m.map(&down, 1100, DEAD).buttons, 0);
@@ -272,7 +301,10 @@ mod tests {
     #[test]
     fn long_press_alone_is_nothing() {
         let mut m = Mapper::default();
-        let down = Touch { right_click: true, ..Touch::default() };
+        let down = Touch {
+            right_click: true,
+            ..Touch::default()
+        };
         m.map(&down, 0, DEAD);
         assert_eq!(m.map(&Touch::default(), 500, DEAD).buttons, 0);
     }
@@ -280,7 +312,11 @@ mod tests {
     #[test]
     fn shift_turns_the_left_stick_into_the_direction_pad() {
         let mut m = Mapper::default();
-        let hold = |x: f32, y: f32| Touch { right_click: true, left_stick: [x, y], ..Touch::default() };
+        let hold = |x: f32, y: f32| Touch {
+            right_click: true,
+            left_stick: [x, y],
+            ..Touch::default()
+        };
         let p = m.map(&hold(0.0, 1.0), 0, DEAD);
         assert_eq!(p.buttons, DPAD_UP);
         assert_eq!((p.lx, p.ly), (0, 0));
@@ -288,9 +324,19 @@ mod tests {
         assert_eq!(m.map(&hold(0.0, 0.4), 10, DEAD).buttons, DPAD_UP);
         assert_eq!(m.map(&hold(0.0, 0.3), 20, DEAD).buttons, 0);
         assert_eq!(m.map(&hold(-1.0, 0.0), 30, DEAD).buttons, DPAD_LEFT);
-        assert_eq!(m.map(&hold(0.8, -0.8), 40, DEAD).buttons, DPAD_RIGHT | DPAD_DOWN);
+        assert_eq!(
+            m.map(&hold(0.8, -0.8), 40, DEAD).buttons,
+            DPAD_RIGHT | DPAD_DOWN
+        );
         // Let go quickly after a chord: no R3 press, and the stick moves the character again.
-        let p = m.map(&Touch { left_stick: [0.0, 1.0], ..Touch::default() }, 50, DEAD);
+        let p = m.map(
+            &Touch {
+                left_stick: [0.0, 1.0],
+                ..Touch::default()
+            },
+            50,
+            DEAD,
+        );
         assert_eq!(p.buttons, 0);
         assert_eq!(p.ly, 32767);
     }
@@ -298,15 +344,39 @@ mod tests {
     #[test]
     fn shift_and_menu_is_back() {
         let mut m = Mapper::default();
-        let p = m.map(&Touch { right_click: true, menu: true, ..Touch::default() }, 0, DEAD);
+        let p = m.map(
+            &Touch {
+                right_click: true,
+                menu: true,
+                ..Touch::default()
+            },
+            0,
+            DEAD,
+        );
         assert_eq!(p.buttons, BACK);
         assert_eq!(m.map(&Touch::default(), 100, DEAD).buttons, 0);
     }
 
     #[test]
     fn merged_takes_the_most_of_both() {
-        let a = Pad { buttons: A, lt: 10, rt: 200, lx: 100, ly: 0, rx: 0, ry: -30000 };
-        let b = Pad { buttons: START, lt: 50, rt: 0, lx: 0, ly: -20000, rx: 10, ry: 10 };
+        let a = Pad {
+            buttons: A,
+            lt: 10,
+            rt: 200,
+            lx: 100,
+            ly: 0,
+            rx: 0,
+            ry: -30000,
+        };
+        let b = Pad {
+            buttons: START,
+            lt: 50,
+            rt: 0,
+            lx: 0,
+            ly: -20000,
+            rx: 10,
+            ry: 10,
+        };
         let m = a.merged(b);
         assert_eq!(m.buttons, A | START);
         assert_eq!((m.lt, m.rt), (50, 200));

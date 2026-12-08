@@ -78,13 +78,18 @@ use crate::relay::{Moved, Relay};
 pub const IS_STRAFING_RVA: u32 = 0x050A_1410;
 /// Its first instructions (push rsi; push rdi; sub rsp, 0x28; mov rax, [rcx+8]; mov rsi, rcx;
 /// and rax, -16).
-const IS_STRAFING_CODE: [u8; 17] = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x89, 0xCE, 0x48, 0x83, 0xE0, 0xF0];
+const IS_STRAFING_CODE: [u8; 17] = [
+    0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x89, 0xCE, 0x48, 0x83, 0xE0,
+    0xF0,
+];
 
 /// The value of a motion property: `bool f(context, receiver)`.
 pub const PROPERTY_RVA: u32 = 0x050A_1C90;
 /// Its first instructions (push rsi; push rdi; push rbx; sub rsp, 0x40; movzx eax, byte ptr
 /// [rip+0x2e68752]): the last one reads through RIP.
-const PROPERTY_CODE: [u8; 14] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0xB6, 0x05, 0x52, 0x87, 0xE6, 0x02];
+const PROPERTY_CODE: [u8; 14] = [
+    0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F, 0xB6, 0x05, 0x52, 0x87, 0xE6, 0x02,
+];
 
 /// "The body should face this way": `void f(facing_data, orientation)`, with `facing_data` at
 /// [`MOTION_FACING`] in a ped's motion data. It keeps the orientation as the one the ped wants
@@ -94,7 +99,9 @@ const PROPERTY_CODE: [u8; 14] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x0F,
 pub const FACING_RVA: u32 = 0x04E2_C710;
 /// Its first instructions (push rsi; push rdi; sub rsp, 0x28; mov rsi, rdx; mov rdi, rcx;
 /// lea rax, [rcx+0x50]).
-const FACING_CODE: [u8; 16] = [0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x48, 0x89, 0xCF, 0x48, 0x8D, 0x41, 0x50];
+const FACING_CODE: [u8; 16] = [
+    0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x48, 0x89, 0xCF, 0x48, 0x8D, 0x41, 0x50,
+];
 /// In the orientation: the quaternion (x, y, z, w; 16-byte aligned), the angle added about the
 /// vertical (radians), a rate and a kind (the game's own makers of it set 0.5 and 2).
 const FACING_ANGLE: usize = 0x10;
@@ -107,7 +114,9 @@ const FACING_KIND: usize = 0x18;
 pub const CONTEXT_RVA: u32 = 0x0110_4BA0;
 /// Its first instructions (push r14; push rsi; push rdi; push rbp; push rbx; sub rsp, 0x30;
 /// mov eax, [rip+0x59ab5e4]): the last one reads through RIP.
-const CONTEXT_CODE: [u8; 16] = [0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x05, 0xE4, 0xB5, 0x9A, 0x05];
+const CONTEXT_CODE: [u8; 16] = [
+    0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x05, 0xE4, 0xB5, 0x9A, 0x05,
+];
 /// joaat("aiming"): what the property reads while a ped aims a weapon.
 pub const AIMING: u32 = 0x09A5_B381;
 /// Which of the motion properties is the name, and which are read by [`ENUM_RVA`] (two stances
@@ -119,7 +128,9 @@ const ENUM_PROPERTIES: [usize; 3] = [4, 5, 11];
 pub const ENUM_RVA: u32 = 0x0529_C4A0;
 /// Its first instructions (push rsi; push rdi; push rbx; sub rsp, 0x40; mov al, [rip+0x2c6df44];
 /// mov rsi, rcx): the fifth one reads through RIP.
-const ENUM_CODE: [u8; 16] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x8A, 0x05, 0x44, 0xDF, 0xC6, 0x02, 0x48, 0x89, 0xCE];
+const ENUM_CODE: [u8; 16] = [
+    0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x8A, 0x05, 0x44, 0xDF, 0xC6, 0x02, 0x48, 0x89, 0xCE,
+];
 
 /// What both stances read while a ped aims a pistol (seen in the game; with empty hands 0 and 2).
 const AIM_STANCE: u8 = 3;
@@ -131,7 +142,10 @@ pub const QUAT_RVA: u32 = 0x052C_44F0;
 /// Its first instructions (push r14; push rsi; push rdi; push rbp; push rbx; sub rsp, 0x30;
 /// vmovaps xmm0, [rip+0x2c45f0e]): the last one reads through RIP. RAX holds nothing there: the
 /// function takes its arguments in RCX, RDX and R8 and writes RAX before it reads it.
-const QUAT_CODE: [u8; 18] = [0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0xC5, 0xF8, 0x28, 0x05, 0x0E, 0x5F, 0xC4, 0x02];
+const QUAT_CODE: [u8; 18] = [
+    0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0xC5, 0xF8, 0x28, 0x05, 0x0E, 0x5F,
+    0xC4, 0x02,
+];
 const QUAT_PROPERTIES: [usize; 2] = [1, 6];
 
 /// The handler of the script command that forces a ped's motion state for this frame:
@@ -139,7 +153,9 @@ const QUAT_PROPERTIES: [usize; 2] = [1, 6];
 pub const FORCE_MOTION_STATE_RVA: u32 = 0x04BC_A100;
 /// The handler's first bytes (push rsi, rdi, rbp, rbx; sub rsp, 0x38; cmp dword [rcx+0x10], 0;
 /// mov rsi, rcx): checked before the first call.
-const FORCE_MOTION_STATE_CODE: [u8; 15] = [0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE];
+const FORCE_MOTION_STATE_CODE: [u8; 15] = [
+    0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE,
+];
 /// joaat("motionstate_strafing").
 pub const MOTION_STATE_STRAFING: u32 = 0x0184_9440;
 
@@ -168,12 +184,42 @@ const NODE_PRIORITY: usize = 0x28;
 /// and with 0.25 s here the game got its own answer back in every gap.
 const HOLD_US: u64 = 1_000_000;
 
-static IS_STRAFING: Relay = Relay::new(IS_STRAFING_RVA, &IS_STRAFING_CODE, Moved::AsIs, u64::from_le_bytes(*b"VRSIDE1\0"));
-static PROPERTY: Relay = Relay::new(PROPERTY_RVA, &PROPERTY_CODE, Moved::MovzxEaxByteRip(7), u64::from_le_bytes(*b"VRPROP1\0"));
-static SET_FACING: Relay = Relay::new(FACING_RVA, &FACING_CODE, Moved::AsIs, u64::from_le_bytes(*b"VRFACE1\0"));
-static CONTEXT: Relay = Relay::new(CONTEXT_RVA, &CONTEXT_CODE, Moved::MovEaxDwordRip(10), u64::from_le_bytes(*b"VRCTXT1\0"));
-static ENUM: Relay = Relay::new(ENUM_RVA, &ENUM_CODE, Moved::MovAlByteRip(7), u64::from_le_bytes(*b"VRENUM1\0"));
-static QUAT: Relay = Relay::new(QUAT_RVA, &QUAT_CODE, Moved::VmovapsXmm0RipThroughRax(10), u64::from_le_bytes(*b"VRQUAT1\0"));
+static IS_STRAFING: Relay = Relay::new(
+    IS_STRAFING_RVA,
+    &IS_STRAFING_CODE,
+    Moved::AsIs,
+    u64::from_le_bytes(*b"VRSIDE1\0"),
+);
+static PROPERTY: Relay = Relay::new(
+    PROPERTY_RVA,
+    &PROPERTY_CODE,
+    Moved::MovzxEaxByteRip(7),
+    u64::from_le_bytes(*b"VRPROP1\0"),
+);
+static SET_FACING: Relay = Relay::new(
+    FACING_RVA,
+    &FACING_CODE,
+    Moved::AsIs,
+    u64::from_le_bytes(*b"VRFACE1\0"),
+);
+static CONTEXT: Relay = Relay::new(
+    CONTEXT_RVA,
+    &CONTEXT_CODE,
+    Moved::MovEaxDwordRip(10),
+    u64::from_le_bytes(*b"VRCTXT1\0"),
+);
+static ENUM: Relay = Relay::new(
+    ENUM_RVA,
+    &ENUM_CODE,
+    Moved::MovAlByteRip(7),
+    u64::from_le_bytes(*b"VRENUM1\0"),
+);
+static QUAT: Relay = Relay::new(
+    QUAT_RVA,
+    &QUAT_CODE,
+    Moved::VmovapsXmm0RipThroughRax(10),
+    u64::from_le_bytes(*b"VRQUAT1\0"),
+);
 
 /// The ped the detours answer for, and its strafing receiver (0: none).
 static PED: AtomicUsize = AtomicUsize::new(0);
@@ -229,7 +275,11 @@ struct Tally {
 
 impl Tally {
     const fn new() -> Tally {
-        Tally { asked: AtomicU32::new(0), real: AtomicU32::new(0), forced: AtomicU32::new(0) }
+        Tally {
+            asked: AtomicU32::new(0),
+            real: AtomicU32::new(0),
+            forced: AtomicU32::new(0),
+        }
     }
 
     /// Counts an answer for the player's ped: the game's own (all of RAX, as the function left
@@ -253,7 +303,11 @@ impl Tally {
     fn take(&self) -> Count {
         let real = self.real.swap(0, Ordering::Relaxed);
         let forced = self.forced.swap(0, Ordering::Relaxed);
-        Count { asked: self.asked.swap(0, Ordering::Relaxed), real, forced }
+        Count {
+            asked: self.asked.swap(0, Ordering::Relaxed),
+            real,
+            forced,
+        }
     }
 }
 
@@ -288,13 +342,21 @@ struct Facing {
 /// The quaternion of a body upright that faces `heading` (radians, the game's headings: a turn
 /// about the vertical).
 fn upright(heading: f32) -> [f32; 4] {
-    [0.0, 0.0, libm::sinf(heading * 0.5), libm::cosf(heading * 0.5)]
+    [
+        0.0,
+        0.0,
+        libm::sinf(heading * 0.5),
+        libm::cosf(heading * 0.5),
+    ]
 }
 
 /// The heading of a quaternion (its turn about the vertical, radians) and how far it is from
 /// upright (0 to 1).
 fn heading_of_quat(q: [f32; 4]) -> (f32, f32) {
-    let heading = libm::atan2f(2.0 * (q[3] * q[2] + q[0] * q[1]), 1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]));
+    let heading = libm::atan2f(
+        2.0 * (q[3] * q[2] + q[0] * q[1]),
+        1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]),
+    );
     (heading, libm::sqrtf(q[0] * q[0] + q[1] * q[1]))
 }
 
@@ -337,7 +399,12 @@ unsafe extern "system" fn property(context: usize, receiver: usize) -> usize {
 fn note_caller(from: u32) {
     for (i, at) in CALLER_AT.iter().enumerate() {
         let seen = at.load(Ordering::Relaxed);
-        let mine = seen == from || i == CALLERS - 1 || (seen == 0 && at.compare_exchange(0, from, Ordering::Relaxed, Ordering::Relaxed).map_or_else(|now| now == from, |_| true));
+        let mine = seen == from
+            || i == CALLERS - 1
+            || (seen == 0
+                && at
+                    .compare_exchange(0, from, Ordering::Relaxed, Ordering::Relaxed)
+                    .map_or_else(|now| now == from, |_| true));
         if mine {
             CALLER_TIMES[i].fetch_add(1, Ordering::Relaxed);
             return;
@@ -359,7 +426,12 @@ unsafe extern "system" fn facing(data: usize, given: usize, from: usize) -> usiz
         return f(data, given);
     }
     // The original reads the same fields, so they are readable.
-    let (quat, angle, rate, kind) = (rd::<[f32; 4]>(given), rd::<f32>(given + FACING_ANGLE), rd::<f32>(given + FACING_RATE), rd::<u8>(given + FACING_KIND));
+    let (quat, angle, rate, kind) = (
+        rd::<[f32; 4]>(given),
+        rd::<f32>(given + FACING_ANGLE),
+        rd::<f32>(given + FACING_RATE),
+        rd::<u8>(given + FACING_KIND),
+    );
     let (heading, tilt) = heading_of_quat(quat);
     GAME_FACE.store(heading.to_bits(), Ordering::Relaxed);
     GAME_ANGLE.store(angle.to_bits(), Ordering::Relaxed);
@@ -368,13 +440,22 @@ unsafe extern "system" fn facing(data: usize, given: usize, from: usize) -> usiz
     GAME_KIND.store(kind as u32, Ordering::Relaxed);
     let (base, size) = (viper_rt::hooks::game_base(), viper_rt::hooks::game_size());
     // 1: from outside the game image (0 marks a free place in the list).
-    note_caller(if from > base && from - base < size { (from - base) as u32 } else { 1 });
+    note_caller(if from > base && from - base < size {
+        (from - base) as u32
+    } else {
+        1
+    });
     ORIENTATION_TALLY.asked.fetch_add(1, Ordering::Relaxed);
     let until = ORIENTATION_UNTIL_US.load(Ordering::Acquire);
     let face = f32::from_bits(FACE.load(Ordering::Acquire));
     if until != 0 && face.is_finite() && viper_rt::sys::now_us() < until {
         ORIENTATION_TALLY.forced.fetch_add(1, Ordering::Relaxed);
-        let mine = Facing { quat: upright(face), angle: 0.0, rate, kind };
+        let mine = Facing {
+            quat: upright(face),
+            angle: 0.0,
+            rate,
+            kind,
+        };
         return f(data, &mine as *const Facing as usize);
     }
     f(data, given)
@@ -423,7 +504,12 @@ unsafe extern "system" fn enum_value(context: usize, receiver: usize) -> usize {
     if receiver == 0 {
         return r;
     }
-    let Some(i) = ENUM_RECEIVERS.iter().position(|at| at.load(Ordering::Relaxed) == receiver) else { return r };
+    let Some(i) = ENUM_RECEIVERS
+        .iter()
+        .position(|at| at.load(Ordering::Relaxed) == receiver)
+    else {
+        return r;
+    };
     ENUM_SEEN[i].store(0x100 | (r as u8 as u32), Ordering::Relaxed);
     if i < 2 {
         STANCE_TALLY.asked.fetch_add(1, Ordering::Relaxed);
@@ -450,10 +536,18 @@ unsafe extern "system" fn quat(out: usize, context: usize, receiver: usize) -> u
     if receiver == 0 || out == 0 {
         return r;
     }
-    let Some(i) = QUAT_RECEIVERS.iter().position(|at| at.load(Ordering::Relaxed) == receiver) else { return r };
+    let Some(i) = QUAT_RECEIVERS
+        .iter()
+        .position(|at| at.load(Ordering::Relaxed) == receiver)
+    else {
+        return r;
+    };
     let q = rd::<[f32; 4]>(out);
     let none = q.iter().map(|c| c * c).sum::<f32>() < 0.25;
-    GAME_QUAT[i].store(if none { f32::NAN } else { heading_of_quat(q).0 }.to_bits(), Ordering::Relaxed);
+    GAME_QUAT[i].store(
+        if none { f32::NAN } else { heading_of_quat(q).0 }.to_bits(),
+        Ordering::Relaxed,
+    );
     QUAT_TALLY[i].asked.fetch_add(1, Ordering::Relaxed);
     let until = QUAT_UNTIL_US[i].load(Ordering::Acquire);
     let face = f32::from_bits(FACE.load(Ordering::Acquire));
@@ -545,7 +639,12 @@ unsafe fn motion_of(ped: usize) -> Option<usize> {
 pub unsafe fn follow(ped: usize) {
     PED.store(ped, Ordering::Release);
     let motion = motion_of(ped);
-    let receiver = |i: usize| motion.map(|m| rd::<usize>(m + MOTION_RECEIVERS + i * 8)).filter(|r| plausible(*r)).unwrap_or(0);
+    let receiver = |i: usize| {
+        motion
+            .map(|m| rd::<usize>(m + MOTION_RECEIVERS + i * 8))
+            .filter(|r| plausible(*r))
+            .unwrap_or(0)
+    };
     RECEIVER.store(receiver(0), Ordering::Release);
     FACING_DATA.store(motion.map_or(0, |m| m + MOTION_FACING), Ordering::Release);
     CONTEXT_RECEIVER.store(receiver(CONTEXT_PROPERTY), Ordering::Release);
@@ -651,7 +750,13 @@ pub fn counts() -> Counts {
     let orientation = ORIENTATION_TALLY.take();
     let game_face = (orientation.asked > 0).then(|| {
         let of = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Relaxed));
-        GameFace { heading: of(&GAME_FACE).to_degrees(), angle: of(&GAME_ANGLE).to_degrees(), tilt: of(&GAME_TILT), rate: of(&GAME_RATE), kind: GAME_KIND.load(Ordering::Relaxed) }
+        GameFace {
+            heading: of(&GAME_FACE).to_degrees(),
+            angle: of(&GAME_ANGLE).to_degrees(),
+            tilt: of(&GAME_TILT),
+            rate: of(&GAME_RATE),
+            kind: GAME_KIND.load(Ordering::Relaxed),
+        }
     });
     let mut callers = [(0, 0); CALLERS];
     for (i, c) in callers.iter_mut().enumerate() {
@@ -660,7 +765,11 @@ pub fn counts() -> Counts {
         *c = (CALLER_AT[i].swap(0, Ordering::Relaxed), times);
     }
     let context = CONTEXT_TALLY.take();
-    let game_context = if context.asked > 0 { GAME_CONTEXT.load(Ordering::Relaxed) } else { 0 };
+    let game_context = if context.asked > 0 {
+        GAME_CONTEXT.load(Ordering::Relaxed)
+    } else {
+        0
+    };
     let mut enums = [None; 3];
     for (e, seen) in enums.iter_mut().zip(&ENUM_SEEN) {
         let seen = seen.swap(0, Ordering::Relaxed);
@@ -669,9 +778,22 @@ pub fn counts() -> Counts {
     let quats = [QUAT_TALLY[0].take(), QUAT_TALLY[1].take()];
     let mut game_quats = [None; 2];
     for (i, g) in game_quats.iter_mut().enumerate() {
-        *g = (quats[i].asked > 0).then(|| f32::from_bits(GAME_QUAT[i].load(Ordering::Relaxed)).to_degrees());
+        *g = (quats[i].asked > 0)
+            .then(|| f32::from_bits(GAME_QUAT[i].load(Ordering::Relaxed)).to_degrees());
     }
-    Counts { function: IS_STRAFING_TALLY.take(), property: PROPERTY_TALLY.take(), orientation, game_face, callers, context, game_context, stance: STANCE_TALLY.take(), enums, quats, game_quats }
+    Counts {
+        function: IS_STRAFING_TALLY.take(),
+        property: PROPERTY_TALLY.take(),
+        orientation,
+        game_face,
+        callers,
+        context,
+        game_context,
+        stance: STANCE_TALLY.take(),
+        enums,
+        quats,
+        game_quats,
+    }
 }
 
 /// On unload, after [`stop_test`]: a key the test still holds goes up, and the game's own
@@ -692,7 +814,10 @@ fn command_known() -> bool {
         _ => {
             let at = game_addr(FORCE_MOTION_STATE_RVA);
             // SAFETY: an address inside the mapped game image.
-            let ok = plausible(at & !7) && unsafe { core::slice::from_raw_parts(at as *const u8, FORCE_MOTION_STATE_CODE.len()) } == FORCE_MOTION_STATE_CODE;
+            let ok = plausible(at & !7)
+                && unsafe {
+                    core::slice::from_raw_parts(at as *const u8, FORCE_MOTION_STATE_CODE.len())
+                } == FORCE_MOTION_STATE_CODE;
             KNOWN.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
             ok
         }
@@ -740,39 +865,113 @@ pub struct Method {
 }
 
 impl Method {
-    const NOTHING: Method = Method { aim: false, function: false, property: false, command: false, orientation: false, context: false, stance: false, body: false, facing: false };
-    const AIM: Method = Method { aim: true, ..Method::NOTHING };
+    const NOTHING: Method = Method {
+        aim: false,
+        function: false,
+        property: false,
+        command: false,
+        orientation: false,
+        context: false,
+        stance: false,
+        body: false,
+        facing: false,
+    };
+    const AIM: Method = Method {
+        aim: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const FUNCTION: Method = Method { function: true, ..Method::NOTHING };
+    const FUNCTION: Method = Method {
+        function: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const PROPERTY: Method = Method { property: true, ..Method::NOTHING };
+    const PROPERTY: Method = Method {
+        property: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const COMMAND: Method = Method { command: true, ..Method::NOTHING };
+    const COMMAND: Method = Method {
+        command: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const PROPERTY_COMMAND: Method = Method { property: true, command: true, ..Method::NOTHING };
+    const PROPERTY_COMMAND: Method = Method {
+        property: true,
+        command: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const ORIENTATION: Method = Method { orientation: true, ..Method::NOTHING };
+    const ORIENTATION: Method = Method {
+        orientation: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const PROPERTY_ORIENTATION: Method = Method { property: true, orientation: true, ..Method::NOTHING };
+    const PROPERTY_ORIENTATION: Method = Method {
+        property: true,
+        orientation: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const PROPERTY_COMMAND_ORIENTATION: Method = Method { property: true, command: true, orientation: true, ..Method::NOTHING };
+    const PROPERTY_COMMAND_ORIENTATION: Method = Method {
+        property: true,
+        command: true,
+        orientation: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const CONTEXT: Method = Method { context: true, ..Method::NOTHING };
+    const CONTEXT: Method = Method {
+        context: true,
+        ..Method::NOTHING
+    };
     #[cfg_attr(not(test), allow(dead_code))]
-    const PROPERTY_ORIENTATION_CONTEXT: Method = Method { context: true, ..Method::PROPERTY_ORIENTATION };
+    const PROPERTY_ORIENTATION_CONTEXT: Method = Method {
+        context: true,
+        ..Method::PROPERTY_ORIENTATION
+    };
     /// Only the body's direction: for a ped that stands (lib.rs holds it where it stands).
-    pub const BODY: Method = Method { body: true, ..Method::NOTHING };
-    const PROPERTY_BODY: Method = Method { body: true, ..Method::PROPERTY };
-    const PROPERTY_STANCE: Method = Method { stance: true, ..Method::PROPERTY };
-    const PROPERTY_STANCE_BODY: Method = Method { stance: true, ..Method::PROPERTY_BODY };
-    const PROPERTY_CONTEXT_STANCE_BODY: Method = Method { context: true, ..Method::PROPERTY_STANCE_BODY };
-    const PROPERTY_CONTEXT_STANCE_BODY_FACING: Method = Method { facing: true, ..Method::PROPERTY_CONTEXT_STANCE_BODY };
+    pub const BODY: Method = Method {
+        body: true,
+        ..Method::NOTHING
+    };
+    const PROPERTY_BODY: Method = Method {
+        body: true,
+        ..Method::PROPERTY
+    };
+    const PROPERTY_STANCE: Method = Method {
+        stance: true,
+        ..Method::PROPERTY
+    };
+    const PROPERTY_STANCE_BODY: Method = Method {
+        stance: true,
+        ..Method::PROPERTY_BODY
+    };
+    const PROPERTY_CONTEXT_STANCE_BODY: Method = Method {
+        context: true,
+        ..Method::PROPERTY_STANCE_BODY
+    };
+    const PROPERTY_CONTEXT_STANCE_BODY_FACING: Method = Method {
+        facing: true,
+        ..Method::PROPERTY_CONTEXT_STANCE_BODY
+    };
     /// What the test needs in: every detour counts, whatever a test forces.
-    const ALL_DETOURS: Method = Method { function: true, property: true, orientation: true, context: true, stance: true, body: true, facing: true, ..Method::NOTHING };
+    const ALL_DETOURS: Method = Method {
+        function: true,
+        property: true,
+        orientation: true,
+        context: true,
+        stance: true,
+        body: true,
+        facing: true,
+        ..Method::NOTHING
+    };
 
     /// Of the method, only the strafing property ("property"), if it has it: nothing else.
     pub fn only_strafing(self) -> Method {
-        Method { property: self.property, ..Method::NOTHING }
+        Method {
+            property: self.property,
+            ..Method::NOTHING
+        }
     }
 
     /// The method forces the body's direction where the game reads it ("body").
@@ -835,10 +1034,19 @@ impl Method {
 /// # Safety
 /// Inside the hook; `ped` is the local player's ped right now.
 pub unsafe fn apply(method: Method, ped: usize, now_us: u64, face: Option<f32>) -> Option<bool> {
-    if method.function || method.property || method.orientation || method.context || method.stance || method.body || method.facing {
+    if method.function
+        || method.property
+        || method.orientation
+        || method.context
+        || method.stance
+        || method.body
+        || method.facing
+    {
         follow(ped);
     }
-    if let Some(face) = face.filter(|f| (method.orientation || method.body || method.facing) && f.is_finite()) {
+    if let Some(face) =
+        face.filter(|f| (method.orientation || method.body || method.facing) && f.is_finite())
+    {
         FACE.store(face.to_bits(), Ordering::Release);
         if method.orientation && SET_FACING.engage(facing_at()) {
             ORIENTATION_UNTIL_US.store(now_us + HOLD_US, Ordering::Release);
@@ -973,15 +1181,28 @@ struct Test {
 /// game's own aim, and then the first and the fourth of those without the aim.
 fn methods(armed: bool) -> &'static [Method] {
     if armed {
-        &[Method::AIM, Method::PROPERTY_BODY, Method::PROPERTY_CONTEXT_STANCE_BODY]
+        &[
+            Method::AIM,
+            Method::PROPERTY_BODY,
+            Method::PROPERTY_CONTEXT_STANCE_BODY,
+        ]
     } else {
-        &[Method::PROPERTY_BODY, Method::PROPERTY_STANCE, Method::PROPERTY_STANCE_BODY, Method::PROPERTY_CONTEXT_STANCE_BODY, Method::PROPERTY_CONTEXT_STANCE_BODY_FACING]
+        &[
+            Method::PROPERTY_BODY,
+            Method::PROPERTY_STANCE,
+            Method::PROPERTY_STANCE_BODY,
+            Method::PROPERTY_CONTEXT_STANCE_BODY,
+            Method::PROPERTY_CONTEXT_STANCE_BODY_FACING,
+        ]
     }
 }
 
 /// Each of `methods` to each side.
 fn plan_of(methods: &[Method]) -> Vec<Test> {
-    methods.iter().flat_map(|&method| Dir::ALL.iter().map(move |&dir| Test { method, dir })).collect()
+    methods
+        .iter()
+        .flat_map(|&method| Dir::ALL.iter().map(move |&dir| Test { method, dir }))
+        .collect()
 }
 
 fn plan(armed: bool) -> Vec<Test> {
@@ -1023,7 +1244,11 @@ struct Inner {
 unsafe fn inner_of(ped: usize) -> Option<Inner> {
     let motion = motion_of(ped)?;
     let (base, size) = (viper_rt::hooks::game_base(), viper_rt::hooks::game_size());
-    let mut inner = Inner { strafing: rd::<u32>(motion + MOTION_FLAGS) & MOTION_FLAG_STRAFING != 0, state: rd::<u32>(motion + MOTION_FORCED_STATE), won: [None; RECEIVERS] };
+    let mut inner = Inner {
+        strafing: rd::<u32>(motion + MOTION_FLAGS) & MOTION_FLAG_STRAFING != 0,
+        state: rd::<u32>(motion + MOTION_FORCED_STATE),
+        won: [None; RECEIVERS],
+    };
     for (i, won) in inner.won.iter_mut().enumerate() {
         let receiver = rd::<usize>(motion + MOTION_RECEIVERS + i * 8);
         if !readable(receiver, RECEIVER_NODE + 8) {
@@ -1037,10 +1262,22 @@ unsafe fn inner_of(ped: usize) -> Option<Inner> {
         let at = rd::<usize>(node + NODE_OPERAND);
         let operand = readable(at, 0x14).then(|| {
             let vtable = rd::<usize>(at);
-            let class = if vtable >= base && vtable - base < size { (vtable - base) as u32 } else { 0 };
-            Operand { class, fields: [rd::<u32>(at + 8), rd::<u32>(at + 0xC), rd::<u32>(at + 0x10)] }
+            let class = if vtable >= base && vtable - base < size {
+                (vtable - base) as u32
+            } else {
+                0
+            };
+            Operand {
+                class,
+                fields: [rd::<u32>(at + 8), rd::<u32>(at + 0xC), rd::<u32>(at + 0x10)],
+            }
         });
-        *won = Some(Won { node, property: rd::<u32>(node + NODE_PROPERTY), priority: rd::<f32>(node + NODE_PRIORITY), operand });
+        *won = Some(Won {
+            node,
+            property: rd::<u32>(node + NODE_PROPERTY),
+            priority: rd::<f32>(node + NODE_PRIORITY),
+            operand,
+        });
     }
     Some(inner)
 }
@@ -1209,7 +1446,9 @@ impl Run {
                     if self.facing < 2 && now_us < self.ahead_limit_us {
                         if now_us >= self.sample_due_us {
                             self.sample_due_us = now_us + SAMPLE_US;
-                            let faces = io.sample().is_some_and(|s| libm::fabsf(s.body) <= AHEAD_FACING && s.speed > MOVING);
+                            let faces = io.sample().is_some_and(|s| {
+                                libm::fabsf(s.body) <= AHEAD_FACING && s.speed > MOVING
+                            });
                             self.facing = if faces { self.facing + 1 } else { 0 };
                         }
                         if self.facing < 2 {
@@ -1220,7 +1459,12 @@ impl Run {
                     // its own: if the game closes at the first forced answer, the log has it.
                     self.announced = true;
                     self.until_us = now_us + ANNOUNCE_US;
-                    self.lines.push(alloc::format!("vr sidestep: #{} {} {}: starting", self.next, test.method.name(), test.dir.name()));
+                    self.lines.push(alloc::format!(
+                        "vr sidestep: #{} {} {}: starting",
+                        self.next,
+                        test.method.name(),
+                        test.dir.name()
+                    ));
                     return;
                 }
                 if now_us < self.until_us {
@@ -1271,8 +1515,11 @@ impl Run {
     /// Lets go every key that is down but `key`, and presses `key` once nothing else is down.
     /// `false`: a key did not go up (nothing new is pressed then) or the press did not go through.
     fn key(&mut self, io: &mut impl Io, key: Option<(u16, u16)>) -> bool {
-        self.keys_down.retain(|&down| Some(down) == key || !io.key(down, false));
-        let Some(key) = key else { return self.keys_down.is_empty() };
+        self.keys_down
+            .retain(|&down| Some(down) == key || !io.key(down, false));
+        let Some(key) = key else {
+            return self.keys_down.is_empty();
+        };
         if self.keys_down.contains(&key) {
             return self.keys_down.len() == 1;
         }
@@ -1329,7 +1576,13 @@ impl Run {
         let before = self.before;
         // How far the body turned since the method went on, and how far the view swung (the
         // camera comes round behind a ped that walks): neither needs the other.
-        let turn = before.map(|b| self.tail.iter().map(|s| apart(s.heading, b.heading)).sum::<f32>() / n);
+        let turn = before.map(|b| {
+            self.tail
+                .iter()
+                .map(|s| apart(s.heading, b.heading))
+                .sum::<f32>()
+                / n
+        });
         let swing = before.and_then(|b| self.tail.last().map(|s| apart(s.view, b.view)));
         let moving: Vec<f32> = self.tail.iter().filter_map(|s| s.to).collect();
         let to_side = moving.iter().filter(|&&to| test.dir.steps(to)).count();
@@ -1352,10 +1605,21 @@ impl Run {
             _ => Outcome::NotMeasured,
         };
         let deg = |a: Option<f32>| a.map_or(String::from("-"), |a| alloc::format!("{a:.0}"));
-        let mut command = if self.command.0 > 0 { alloc::format!("; the command said yes {} of {} times", self.command.1, self.command.0) } else { String::new() };
+        let mut command = if self.command.0 > 0 {
+            alloc::format!(
+                "; the command said yes {} of {} times",
+                self.command.1,
+                self.command.0
+            )
+        } else {
+            String::new()
+        };
         // Where the game itself wanted the body, from the view (positive to the left).
         if let Some(g) = counts.game_face {
-            let from_view = self.tail.last().map(|s| libm::fmodf(g.heading - s.view + 540.0, 360.0) - 180.0);
+            let from_view = self
+                .tail
+                .last()
+                .map(|s| libm::fmodf(g.heading - s.view + 540.0, 360.0) - 180.0);
             let _ = write!(
                 command,
                 "; body told where to face {} times (the mod's direction in {}; the game's own last: {} deg from the view, {:.0} deg added, tilt {:.2}, rate {:.2}, kind {}; asked from",
@@ -1368,7 +1632,11 @@ impl Run {
                 g.kind
             );
             for (i, (at, times)) in counts.callers.iter().enumerate().filter(|(_, c)| c.1 > 0) {
-                let _ = write!(command, " {at:x}{} x{times}", if i == CALLERS - 1 { " and others" } else { "" });
+                let _ = write!(
+                    command,
+                    " {at:x}{} x{times}",
+                    if i == CALLERS - 1 { " and others" } else { "" }
+                );
             }
             command.push(')');
         } else {
@@ -1377,7 +1645,11 @@ impl Run {
         // The name and the stances the game read, and what the mod put in their place.
         let _ = write!(command, "; name read {} times", counts.context.asked);
         if counts.context.asked > 0 {
-            let _ = write!(command, " (the game's own last: {:08x}; Aiming from the mod in {})", counts.game_context, counts.context.forced);
+            let _ = write!(
+                command,
+                " (the game's own last: {:08x}; Aiming from the mod in {})",
+                counts.game_context, counts.context.forced
+            );
         }
         command.push_str("; stances the game read:");
         for (i, e) in ENUM_PROPERTIES.iter().zip(counts.enums) {
@@ -1390,16 +1662,36 @@ impl Run {
                 }
             }
         }
-        let _ = write!(command, " (the aim's {AIM_STANCE} from the mod in {} of {})", counts.stance.forced, counts.stance.asked);
+        let _ = write!(
+            command,
+            " (the aim's {AIM_STANCE} from the mod in {} of {})",
+            counts.stance.forced, counts.stance.asked
+        );
         // The two orientation properties: where the game's own value points from the view.
-        for ((name, count), game) in ["body", "facing"].iter().zip(counts.quats).zip(counts.game_quats) {
+        for ((name, count), game) in ["body", "facing"]
+            .iter()
+            .zip(counts.quats)
+            .zip(counts.game_quats)
+        {
             let _ = write!(command, "; {name} property read {} times", count.asked);
             if let Some(heading) = game {
-                let from_view = if heading.is_finite() { deg(self.tail.last().map(|s| libm::fmodf(heading - s.view + 540.0, 360.0) - 180.0)) } else { String::from("no") };
+                let from_view = if heading.is_finite() {
+                    deg(self
+                        .tail
+                        .last()
+                        .map(|s| libm::fmodf(heading - s.view + 540.0, 360.0) - 180.0))
+                } else {
+                    String::from("no")
+                };
                 let _ = write!(command, " (the game's own last: {from_view} deg from the view; the view from the mod in {})", count.forced);
             }
         }
-        let name = alloc::format!("vr sidestep: #{} {} {}", self.next, test.method.name(), test.dir.name());
+        let name = alloc::format!(
+            "vr sidestep: #{} {} {}",
+            self.next,
+            test.method.name(),
+            test.dir.name()
+        );
         let mut line = alloc::format!(
             "{name}: body {} -> {:.0} deg from the view, turned {} deg, view swung {} deg, speed {:.2} -> {:.2} m/s; last {:.1} s: {} looks, moving in {}, to the side asked in {} (last: {} deg from the body), strafing flag up in {} of {}, forced state still there in {}; body at the end {} deg from the view; whole test: function asked {} times (yes by the game {}, turned to yes {}), property read {} times (yes by the game {}, turned to yes {}){}; {} hook calls, longest pause {} ms: {}",
             deg(before.map(|b| libm::fabsf(b.body))),
@@ -1435,10 +1727,18 @@ impl Run {
         let mut props = alloc::format!("{name}: properties won:");
         for (i, won) in self.won.iter().enumerate() {
             let Some(w) = won else { continue };
-            let _ = write!(props, " {i}={:08x} p{:.2} node {:x}", w.property, w.priority, w.node);
+            let _ = write!(
+                props,
+                " {i}={:08x} p{:.2} node {:x}",
+                w.property, w.priority, w.node
+            );
             match w.operand {
                 Some(o) => {
-                    let _ = write!(props, " op {:x} [{:x} {:x} {:x}];", o.class, o.fields[0], o.fields[1], o.fields[2]);
+                    let _ = write!(
+                        props,
+                        " op {:x} [{:x} {:x} {:x}];",
+                        o.class, o.fields[0], o.fields[1], o.fields[2]
+                    );
                 }
                 None => props.push_str(" no op;"),
             }
@@ -1481,7 +1781,11 @@ impl Run {
             list(Outcome::NotMeasured)
         );
         self.lines.push(match why {
-            Some(why) => alloc::format!("vr sidestep: stopped at #{} of {}: {why}; {found}", self.next, self.tests.len()),
+            Some(why) => alloc::format!(
+                "vr sidestep: stopped at #{} of {}: {why}; {found}",
+                self.next,
+                self.tests.len()
+            ),
             None => alloc::format!("vr sidestep: {} tests done; {found}", self.tests.len()),
         });
         self.phase = Phase::Releasing;
@@ -1577,7 +1881,12 @@ impl Io for Real {
         unsafe {
             // Whatever the method: the receiver is looked up anew, in case the game changed it.
             follow(ped);
-            apply(method, ped, now_us, (self.sample)().map(|s| s.view.to_radians()))
+            apply(
+                method,
+                ped,
+                now_us,
+                (self.sample)().map(|s| s.view.to_radians()),
+            )
         }
     }
 
@@ -1656,7 +1965,12 @@ pub unsafe fn start_test(now_us: u64, armed: bool) -> Result<String, String> {
         return Err(String::from("a test is already on"));
     }
     let (how, _) = start(Method::ALL_DETOURS);
-    if !IS_STRAFING.installed() && !PROPERTY.installed() && !SET_FACING.installed() && !CONTEXT.installed() && !QUAT.installed() {
+    if !IS_STRAFING.installed()
+        && !PROPERTY.installed()
+        && !SET_FACING.installed()
+        && !CONTEXT.installed()
+        && !QUAT.installed()
+    {
         return Err(how);
     }
     let tests = plan(armed);
@@ -1673,19 +1987,33 @@ pub unsafe fn start_test(now_us: u64, armed: bool) -> Result<String, String> {
             let base = viper_rt::hooks::game_base();
             for i in 0..RECEIVERS {
                 let r = rd::<usize>(m + MOTION_RECEIVERS + i * 8);
-                let class = if readable(r, 8) { rd::<usize>(r).wrapping_sub(base) } else { 0 };
+                let class = if readable(r, 8) {
+                    rd::<usize>(r).wrapping_sub(base)
+                } else {
+                    0
+                };
                 let _ = write!(s, " {i}:{class:x}");
             }
             s
         }
-        None => String::from("motion data NOT where it should be (the property tests will do nothing)"),
+        None => {
+            String::from("motion data NOT where it should be (the property tests will do nothing)")
+        }
     };
     let what = alloc::format!(
         "{} tests ({}: {names}), {} s or a little more; {how}; command {}; {motion}",
         tests.len(),
-        if armed { "a weapon in the hands" } else { "empty hands" },
+        if armed {
+            "a weapon in the hands"
+        } else {
+            "empty hands"
+        },
         tests.len() as u64 * (REST_US + AHEAD_US + FORCE_US) / 1_000_000,
-        if command_known() { "found" } else { "NOT where it should be (its tests will do nothing)" }
+        if command_known() {
+            "found"
+        } else {
+            "NOT where it should be (its tests will do nothing)"
+        }
     );
     let run = Run::new(ped, tests, now_us);
     match with(|r| {
@@ -1821,7 +2149,12 @@ mod tests {
 
         /// The method that is on works, with the aim as the button really is.
         fn working(&self) -> bool {
-            self.forced.is_some_and(|m| (self.works)(Method { aim: self.aiming, ..m }))
+            self.forced.is_some_and(|m| {
+                (self.works)(Method {
+                    aim: self.aiming,
+                    ..m
+                })
+            })
         }
     }
 
@@ -1835,10 +2168,18 @@ mod tests {
         fn key(&mut self, key: (u16, u16), down: bool) -> bool {
             if down {
                 // One key at a time.
-                assert!(self.held.is_empty(), "{key:?} pressed while {:?} is down", self.held);
+                assert!(
+                    self.held.is_empty(),
+                    "{key:?} pressed while {:?} is down",
+                    self.held
+                );
                 self.held.push(key);
             } else {
-                assert!(self.held.contains(&key), "{key:?} let go, but {:?} is down", self.held);
+                assert!(
+                    self.held.contains(&key),
+                    "{key:?} let go, but {:?} is down",
+                    self.held
+                );
                 if self.stuck {
                     return false;
                 }
@@ -1858,7 +2199,10 @@ mod tests {
         }
         fn apply(&mut self, method: Method, _ped: usize, _now_us: u64) -> Option<bool> {
             assert!(self.followed, "forced before the detours follow the ped");
-            assert_eq!(method.aim, self.aiming, "the aim button and the test disagree");
+            assert_eq!(
+                method.aim, self.aiming,
+                "the aim button and the test disagree"
+            );
             self.forced = Some(method);
             self.counts.function.asked += 4;
             self.counts.property.asked += 1;
@@ -1876,7 +2220,13 @@ mod tests {
             // The game's movement wants the body where the ped walks (here: 90 degrees left).
             self.counts.orientation.asked += 1;
             self.counts.orientation.forced += method.orientation as u32;
-            self.counts.game_face = Some(GameFace { heading: VIEW + 90.0, angle: 0.0, tilt: 0.0, rate: 0.5, kind: 2 });
+            self.counts.game_face = Some(GameFace {
+                heading: VIEW + 90.0,
+                angle: 0.0,
+                tilt: 0.0,
+                rate: 0.5,
+                kind: 2,
+            });
             self.counts.callers[0] = (0x52B_E88D, self.counts.callers[0].1 + 1);
             // The name and the stances: with empty hands "Default", no stance and the constant 2.
             self.counts.context.asked += 1;
@@ -1884,14 +2234,26 @@ mod tests {
             self.counts.game_context = if method.aim { AIMING } else { 0xE4DF_46D5 };
             self.counts.stance.asked += 2;
             self.counts.stance.forced += 2 * method.stance as u32;
-            self.counts.enums = if method.aim { [Some(3), Some(3), Some(0)] } else { [Some(0), Some(2), Some(0)] };
+            self.counts.enums = if method.aim {
+                [Some(3), Some(3), Some(0)]
+            } else {
+                [Some(0), Some(2), Some(0)]
+            };
             // The orientations: the body's where the ped walks (the view under the aim), no
             // facing orientation at all.
-            for (c, on) in self.counts.quats.iter_mut().zip([method.body, method.facing]) {
+            for (c, on) in self
+                .counts
+                .quats
+                .iter_mut()
+                .zip([method.body, method.facing])
+            {
                 c.asked += 1;
                 c.forced += on as u32;
             }
-            self.counts.game_quats = [Some(if method.aim { VIEW } else { VIEW + 90.0 }), Some(f32::NAN)];
+            self.counts.game_quats = [
+                Some(if method.aim { VIEW } else { VIEW + 90.0 }),
+                Some(f32::NAN),
+            ];
             method.command.then_some(true)
         }
         fn rest(&mut self, _ped: usize) {
@@ -1908,7 +2270,13 @@ mod tests {
         fn sample(&mut self) -> Option<Sample> {
             let key = *self.held.first()?;
             if key == AHEAD {
-                return Some(Sample { speed: 2.0, body: self.ahead_body, to: Some(0.0), heading: VIEW + self.ahead_body, view: VIEW });
+                return Some(Sample {
+                    speed: 2.0,
+                    body: self.ahead_body,
+                    to: Some(0.0),
+                    heading: VIEW + self.ahead_body,
+                    view: VIEW,
+                });
             }
             let side = match Dir::ALL.into_iter().find(|d| d.key() == key)? {
                 Dir::Left => 90.0,
@@ -1917,13 +2285,39 @@ mod tests {
             };
             let view = VIEW + self.camera;
             // Steps to the side with the body where it was, or turns to where it walks.
-            let (speed, heading, to) = if self.working() { (1.35, VIEW + self.body, side) } else { (1.9, VIEW + side, 0.0) };
-            Some(Sample { speed, body: wrap(heading - view), to: Some(to), heading, view })
+            let (speed, heading, to) = if self.working() {
+                (1.35, VIEW + self.body, side)
+            } else {
+                (1.9, VIEW + side, 0.0)
+            };
+            Some(Sample {
+                speed,
+                body: wrap(heading - view),
+                to: Some(to),
+                heading,
+                view,
+            })
         }
         fn inner(&mut self, _ped: usize) -> Option<Inner> {
-            let mut inner = Inner { strafing: self.working(), state: if self.forced.is_some_and(|m| m.command) { MOTION_STATE_STRAFING } else { 0 }, won: [None; RECEIVERS] };
+            let mut inner = Inner {
+                strafing: self.working(),
+                state: if self.forced.is_some_and(|m| m.command) {
+                    MOTION_STATE_STRAFING
+                } else {
+                    0
+                },
+                won: [None; RECEIVERS],
+            };
             if self.working() {
-                inner.won[0] = Some(Won { node: 0x2000, property: 0x936B_4946, priority: 1.0, operand: Some(Operand { class: 0x63C_0000, fields: [1, 2, 3] }) });
+                inner.won[0] = Some(Won {
+                    node: 0x2000,
+                    property: 0x936B_4946,
+                    priority: 1.0,
+                    operand: Some(Operand {
+                        class: 0x63C_0000,
+                        fields: [1, 2, 3],
+                    }),
+                });
             }
             Some(inner)
         }
@@ -1931,7 +2325,14 @@ mod tests {
 
     /// The plan the test first had, with empty hands: the run's mechanics are tried on it.
     fn classic() -> Vec<Test> {
-        plan_of(&[Method::NOTHING, Method::PROPERTY, Method::PROPERTY_COMMAND, Method::ORIENTATION, Method::PROPERTY_ORIENTATION, Method::PROPERTY_COMMAND_ORIENTATION])
+        plan_of(&[
+            Method::NOTHING,
+            Method::PROPERTY,
+            Method::PROPERTY_COMMAND,
+            Method::ORIENTATION,
+            Method::PROPERTY_ORIENTATION,
+            Method::PROPERTY_COMMAND_ORIENTATION,
+        ])
     }
 
     fn run_all(io: &mut Fake, armed: bool) -> Vec<String> {
@@ -1957,7 +2358,10 @@ mod tests {
     }
 
     fn results(lines: &[String]) -> Vec<&String> {
-        lines.iter().filter(|l| l.contains(" deg from the view")).collect()
+        lines
+            .iter()
+            .filter(|l| l.contains(" deg from the view"))
+            .collect()
     }
 
     /// The number of looks a result line names.
@@ -1969,7 +2373,10 @@ mod tests {
     #[test]
     fn only_the_strafing_property_is_left_of_a_method() {
         assert_eq!(Method::PROPERTY_BODY.only_strafing(), Method::PROPERTY);
-        assert_eq!(Method::PROPERTY_CONTEXT_STANCE_BODY_FACING.only_strafing(), Method::PROPERTY);
+        assert_eq!(
+            Method::PROPERTY_CONTEXT_STANCE_BODY_FACING.only_strafing(),
+            Method::PROPERTY
+        );
         assert_eq!(Method::BODY.only_strafing(), Method::NOTHING);
         assert_eq!(Method::FUNCTION.only_strafing(), Method::NOTHING);
     }
@@ -1978,27 +2385,84 @@ mod tests {
     fn the_plan_has_every_method_to_every_side() {
         let p = plan(false);
         assert_eq!(p.len(), 15);
-        assert_eq!(p[0], Test { method: Method::PROPERTY_BODY, dir: Dir::Left });
-        assert_eq!(p[3], Test { method: Method::PROPERTY_STANCE, dir: Dir::Left });
-        assert_eq!(p[8], Test { method: Method::PROPERTY_STANCE_BODY, dir: Dir::Back });
-        assert_eq!(p[9], Test { method: Method::PROPERTY_CONTEXT_STANCE_BODY, dir: Dir::Left });
-        assert_eq!(p[14], Test { method: Method::PROPERTY_CONTEXT_STANCE_BODY_FACING, dir: Dir::Back });
+        assert_eq!(
+            p[0],
+            Test {
+                method: Method::PROPERTY_BODY,
+                dir: Dir::Left
+            }
+        );
+        assert_eq!(
+            p[3],
+            Test {
+                method: Method::PROPERTY_STANCE,
+                dir: Dir::Left
+            }
+        );
+        assert_eq!(
+            p[8],
+            Test {
+                method: Method::PROPERTY_STANCE_BODY,
+                dir: Dir::Back
+            }
+        );
+        assert_eq!(
+            p[9],
+            Test {
+                method: Method::PROPERTY_CONTEXT_STANCE_BODY,
+                dir: Dir::Left
+            }
+        );
+        assert_eq!(
+            p[14],
+            Test {
+                method: Method::PROPERTY_CONTEXT_STANCE_BODY_FACING,
+                dir: Dir::Back
+            }
+        );
         let p = plan(true);
         assert_eq!(p.len(), 9);
         assert_eq!(p[0].method, Method::AIM);
-        assert_eq!(p[3], Test { method: Method::PROPERTY_BODY, dir: Dir::Left });
-        assert_eq!(p[8], Test { method: Method::PROPERTY_CONTEXT_STANCE_BODY, dir: Dir::Back });
+        assert_eq!(
+            p[3],
+            Test {
+                method: Method::PROPERTY_BODY,
+                dir: Dir::Left
+            }
+        );
+        assert_eq!(
+            p[8],
+            Test {
+                method: Method::PROPERTY_CONTEXT_STANCE_BODY,
+                dir: Dir::Back
+            }
+        );
         let p = classic();
         assert_eq!(p.len(), 18);
-        assert_eq!(p[3], Test { method: Method::PROPERTY, dir: Dir::Left });
-        assert_eq!(p[17], Test { method: Method::PROPERTY_COMMAND_ORIENTATION, dir: Dir::Back });
+        assert_eq!(
+            p[3],
+            Test {
+                method: Method::PROPERTY,
+                dir: Dir::Left
+            }
+        );
+        assert_eq!(
+            p[17],
+            Test {
+                method: Method::PROPERTY_COMMAND_ORIENTATION,
+                dir: Dir::Back
+            }
+        );
     }
 
     #[test]
     fn the_body_is_told_a_heading_as_an_upright_quaternion() {
         for deg in [-170.0f32, -90.0, -37.0, 0.0, 12.5, 90.0, 179.0] {
             let (heading, tilt) = heading_of_quat(upright(deg.to_radians()));
-            assert!((heading.to_degrees() - deg).abs() < 0.01 && tilt == 0.0, "{deg}: {heading} {tilt}");
+            assert!(
+                (heading.to_degrees() - deg).abs() < 0.01 && tilt == 0.0,
+                "{deg}: {heading} {tilt}"
+            );
         }
         // Facing north (heading 0) is no turn at all; facing west (90) is a quarter turn to the
         // left about the vertical.
@@ -2038,27 +2502,81 @@ mod tests {
         let lines = run_all(&mut io, false);
         let results = results(&lines);
         assert_eq!(results.len(), 18);
-        assert!(results[0].contains("#0 nothing left: body 1 -> 90 deg from the view, turned 89 deg, view swung 0 deg") && results[0].ends_with(": turned to where it walks"), "{}", results[0]);
-        assert!(results[0].contains("function asked") && results[0].contains("(yes by the game 0, turned to yes 0)") && results[0].contains("; body told where to face 150 times (the mod's direction in 0;"), "{}", results[0]);
+        assert!(
+            results[0].contains(
+                "#0 nothing left: body 1 -> 90 deg from the view, turned 89 deg, view swung 0 deg"
+            ) && results[0].ends_with(": turned to where it walks"),
+            "{}",
+            results[0]
+        );
+        assert!(
+            results[0].contains("function asked")
+                && results[0].contains("(yes by the game 0, turned to yes 0)")
+                && results[0]
+                    .contains("; body told where to face 150 times (the mod's direction in 0;"),
+            "{}",
+            results[0]
+        );
         // The name and the stances the game read are in the line, with nothing put in their place.
-        assert!(results[0].contains("; body at the end 90 deg from the view; whole test:"), "{}", results[0]);
+        assert!(
+            results[0].contains("; body at the end 90 deg from the view; whole test:"),
+            "{}",
+            results[0]
+        );
         assert!(results[0].contains("; name read 150 times (the game's own last: e4df46d5; Aiming from the mod in 0); stances the game read: 4=0 5=2 11=0 (the aim's 3 from the mod in 0 of 300); body property read 150 times (the game's own last: 90 deg from the view; the view from the mod in 0); facing property read 150 times (the game's own last: no deg from the view; the view from the mod in 0); 150 hook calls"), "{}", results[0]);
-        assert!(results[3].contains("#3 property left: body 1 -> 2 deg from the view, turned 1 deg") && results[3].ends_with(": SIDESTEP"), "{}", results[3]);
+        assert!(
+            results[3].contains("#3 property left: body 1 -> 2 deg from the view, turned 1 deg")
+                && results[3].ends_with(": SIDESTEP"),
+            "{}",
+            results[3]
+        );
         let n = looks(results[3]);
         assert!((29..=34).contains(&n), "{}", results[3]);
         assert!(results[3].contains(&alloc::format!("{n} looks, moving in {n}, to the side asked in {n} (last: 90 deg from the body), strafing flag up in {n} of {n}, forced state still there in 0;")), "{}", results[3]);
         let n = looks(results[6]);
-        assert!(results[6].contains("#6 property+command left") && results[6].contains("the command said yes") && results[6].contains(&alloc::format!("strafing flag up in {n} of {n}, forced state still there in {n};")), "{}", results[6]);
+        assert!(
+            results[6].contains("#6 property+command left")
+                && results[6].contains("the command said yes")
+                && results[6].contains(&alloc::format!(
+                    "strafing flag up in {n} of {n}, forced state still there in {n};"
+                )),
+            "{}",
+            results[6]
+        );
         // Telling the body where to face, alone, does not make this stand-in step to its side.
-        assert!(results[9].contains("#9 orientation left") && results[9].ends_with(": turned to where it walks"), "{}", results[9]);
+        assert!(
+            results[9].contains("#9 orientation left")
+                && results[9].ends_with(": turned to where it walks"),
+            "{}",
+            results[9]
+        );
         assert!(results[9].contains("the game's own last: 90 deg from the view, 0 deg added, tilt 0.00, rate 0.50, kind 2; asked from 52be88d x150)") && !results[9].contains("the mod's direction in 0;"), "{}", results[9]);
-        assert!(results[17].contains("#17 property+command+orientation back") && results[17].ends_with(": SIDESTEP"), "{}", results[17]);
+        assert!(
+            results[17].contains("#17 property+command+orientation back")
+                && results[17].ends_with(": SIDESTEP"),
+            "{}",
+            results[17]
+        );
         // Every test says its name, and what won the properties after.
-        assert_eq!(lines.iter().filter(|l| l.ends_with(": starting")).count(), 18);
-        let props: Vec<&String> = lines.iter().filter(|l| l.contains("properties won:")).collect();
+        assert_eq!(
+            lines.iter().filter(|l| l.ends_with(": starting")).count(),
+            18
+        );
+        let props: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.contains("properties won:"))
+            .collect();
         assert_eq!(props.len(), 18);
-        assert!(props[0].ends_with("properties won: none seen"), "{}", props[0]);
-        assert!(props[3].ends_with("properties won: 0=936b4946 p1.00 node 2000 op 63c0000 [1 2 3];"), "{}", props[3]);
+        assert!(
+            props[0].ends_with("properties won: none seen"),
+            "{}",
+            props[0]
+        );
+        assert!(
+            props[3].ends_with("properties won: 0=936b4946 p1.00 node 2000 op 63c0000 [1 2 3];"),
+            "{}",
+            props[3]
+        );
         let last = &lines[lines.len() - 2];
         assert!(
             last.contains(
@@ -2070,7 +2588,15 @@ mod tests {
         // Keys: W and the test's key, each pressed once and let go once per test; none left down,
         // nothing forced and nobody followed at the end.
         assert_eq!(io.keys.len(), 72);
-        assert_eq!(&io.keys[..4], &[(AHEAD, true), (AHEAD, false), (Dir::Left.key(), true), (Dir::Left.key(), false)]);
+        assert_eq!(
+            &io.keys[..4],
+            &[
+                (AHEAD, true),
+                (AHEAD, false),
+                (Dir::Left.key(), true),
+                (Dir::Left.key(), false)
+            ]
+        );
         assert!(io.held.is_empty() && io.forced.is_none() && !io.followed && io.aims.is_empty());
     }
 
@@ -2104,7 +2630,12 @@ mod tests {
         io.body = 60.0;
         let lines = run_all(&mut io, false);
         let results = results(&lines);
-        assert!(results[9].contains("turned 59 deg") && results[9].ends_with(": SIDESTEP, BODY NOT TO THE VIEW"), "{}", results[9]);
+        assert!(
+            results[9].contains("turned 59 deg")
+                && results[9].ends_with(": SIDESTEP, BODY NOT TO THE VIEW"),
+            "{}",
+            results[9]
+        );
         let last = &lines[lines.len() - 2];
         assert!(last.contains("sidesteps: none; sidesteps with the body not to the view: orientation left, orientation right, orientation back"), "{last}");
     }
@@ -2117,15 +2648,31 @@ mod tests {
         io.camera = 85.0;
         let lines = run_all(&mut io, false);
         let results = results(&lines);
-        assert!(results[0].contains("#0 nothing left: body 1 -> 5 deg from the view, turned 89 deg, view swung 85 deg") && results[0].ends_with(": turned to where it walks"), "{}", results[0]);
-        assert!(lines[lines.len() - 2].contains("sidesteps: none; sidesteps with the body not to the view: none"));
+        assert!(
+            results[0].contains(
+                "#0 nothing left: body 1 -> 5 deg from the view, turned 89 deg, view swung 85 deg"
+            ) && results[0].ends_with(": turned to where it walks"),
+            "{}",
+            results[0]
+        );
+        assert!(lines[lines.len() - 2]
+            .contains("sidesteps: none; sidesteps with the body not to the view: none"));
         // A ped that steps to its side with its body where it was, while the camera comes
         // round: a sidestep, whatever the view does.
         let mut io = Fake::new(|m| m.property);
         io.camera = 70.0;
         let lines = run_all(&mut io, false);
-        let results: Vec<&String> = lines.iter().filter(|l| l.contains(" deg from the view")).collect();
-        assert!(results[3].contains("#3 property left: body 1 -> 68 deg from the view, turned 1 deg, view swung 70 deg") && results[3].ends_with(": SIDESTEP"), "{}", results[3]);
+        let results: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.contains(" deg from the view"))
+            .collect();
+        assert!(
+            results[3].contains(
+                "#3 property left: body 1 -> 68 deg from the view, turned 1 deg, view swung 70 deg"
+            ) && results[3].ends_with(": SIDESTEP"),
+            "{}",
+            results[3]
+        );
     }
 
     #[test]
@@ -2134,10 +2681,26 @@ mod tests {
         let lines = run_all(&mut io, true);
         let results = results(&lines);
         assert_eq!(results.len(), 9);
-        assert!(results[0].contains("#0 aim left") && results[0].contains("turned to yes 0)") && results[0].ends_with(": SIDESTEP"), "{}", results[0]);
+        assert!(
+            results[0].contains("#0 aim left")
+                && results[0].contains("turned to yes 0)")
+                && results[0].ends_with(": SIDESTEP"),
+            "{}",
+            results[0]
+        );
         assert!(results[0].contains("; name read 150 times (the game's own last: 09a5b381; Aiming from the mod in 0); stances the game read: 4=3 5=3 11=0 (the aim's 3 from the mod in 0 of 300); body property read 150 times (the game's own last: 0 deg from the view; the view from the mod in 0)"), "{}", results[0]);
-        assert!(results[3].contains("#3 property+body left") && results[3].ends_with(": turned to where it walks"), "{}", results[3]);
-        assert!(results[6].contains("#6 property+context+stance+body left") && results[6].ends_with(": turned to where it walks"), "{}", results[6]);
+        assert!(
+            results[3].contains("#3 property+body left")
+                && results[3].ends_with(": turned to where it walks"),
+            "{}",
+            results[3]
+        );
+        assert!(
+            results[6].contains("#6 property+context+stance+body left")
+                && results[6].ends_with(": turned to where it walks"),
+            "{}",
+            results[6]
+        );
         assert!(results[6].contains("(the game's own last: e4df46d5; Aiming from the mod in 150)") && results[6].contains("(the aim's 3 from the mod in 300 of 300); body property read 150 times (the game's own last: 90 deg from the view; the view from the mod in 150); facing property read 150 times (the game's own last: no deg from the view; the view from the mod in 0)"), "{}", results[6]);
         // The stand-in checks on every call that the button is down in the aim tests only.
         assert_eq!(io.aims, [true, false, true, false, true, false]);
@@ -2165,7 +2728,10 @@ mod tests {
         io.ped = 0x2000;
         run.step(now, &mut io);
         assert!(run.finished && io.held.is_empty() && io.forced.is_none());
-        assert!(run.lines.iter().any(|l| l.contains("the player's ped changed")));
+        assert!(run
+            .lines
+            .iter()
+            .any(|l| l.contains("the player's ped changed")));
     }
 
     #[test]
@@ -2179,7 +2745,10 @@ mod tests {
         io.front = false;
         let now = steps(&mut run, &mut io, now, now + 1_000_000);
         assert!(!run.finished && io.held.len() == 1 && io.forced.is_none());
-        assert!(run.lines.iter().any(|l| l.contains("went to the back")) && !run.lines.iter().any(|l| l == "vr sidestep: end"));
+        assert!(
+            run.lines.iter().any(|l| l.contains("went to the back"))
+                && !run.lines.iter().any(|l| l == "vr sidestep: end")
+        );
         assert_eq!(io.keys.len(), presses);
         io.stuck = false;
         run.step(now, &mut io);
@@ -2206,7 +2775,10 @@ mod tests {
         io.stuck = true;
         let now = steps(&mut run, &mut io, now, now + 2_000_000);
         assert!(!run.finished && run.phase == Phase::Releasing && io.held == [AHEAD]);
-        assert!(run.lines.iter().any(|l| l.contains("stopped at #0 of 18: a key could not be pressed or let go")));
+        assert!(run
+            .lines
+            .iter()
+            .any(|l| l.contains("stopped at #0 of 18: a key could not be pressed or let go")));
         io.stuck = false;
         run.step(now, &mut io);
         assert!(run.finished && io.held.is_empty());
@@ -2230,9 +2802,21 @@ mod tests {
             now += 16_000;
         }
         let results = results(&lines);
-        assert!(results[0].contains("longest pause 1216 ms") && results[0].ends_with(": NOT MEASURED"), "{}", results[0]);
-        assert!(results[1].ends_with(": turned to where it walks"), "{}", results[1]);
-        assert!(lines[lines.len() - 2].contains("not measured: nothing left"), "{}", lines[lines.len() - 2]);
+        assert!(
+            results[0].contains("longest pause 1216 ms") && results[0].ends_with(": NOT MEASURED"),
+            "{}",
+            results[0]
+        );
+        assert!(
+            results[1].ends_with(": turned to where it walks"),
+            "{}",
+            results[1]
+        );
+        assert!(
+            lines[lines.len() - 2].contains("not measured: nothing left"),
+            "{}",
+            lines[lines.len() - 2]
+        );
     }
 
     #[test]
@@ -2246,7 +2830,10 @@ mod tests {
             now += 16_000;
         }
         // The pause, then the walk up to its limit.
-        assert!(now >= REST_US + AHEAD_MAX_US && now < REST_US + AHEAD_MAX_US + 100_000, "{now}");
+        assert!(
+            now >= REST_US + AHEAD_MAX_US && now < REST_US + AHEAD_MAX_US + 100_000,
+            "{now}"
+        );
         let mut lines = Vec::new();
         while !run.finished && now < 200_000_000 {
             run.step(now, &mut io);
@@ -2254,11 +2841,17 @@ mod tests {
             now += 16_000;
         }
         let results = results(&lines);
-        assert!(results[0].ends_with(" (the body did not face the view before)"), "{}", results[0]);
+        assert!(
+            results[0].ends_with(" (the body did not face the view before)"),
+            "{}",
+            results[0]
+        );
         // A body that faces the view: the walk ends early, and nothing is said.
         let mut io = Fake::new(|m| m.property);
         let lines = run_all(&mut io, false);
-        assert!(!lines.iter().any(|l| l.contains("did not face the view before")));
+        assert!(!lines
+            .iter()
+            .any(|l| l.contains("did not face the view before")));
     }
 
     #[test]
@@ -2268,7 +2861,9 @@ mod tests {
         let mut slot = Some(Run::new(io.ped, classic(), 0));
         let mut now = 0;
         while now < 5_000_000 {
-            assert!(advance(&mut slot, now, &mut io).iter().all(|l| !l.contains("stopped")));
+            assert!(advance(&mut slot, now, &mut io)
+                .iter()
+                .all(|l| !l.contains("stopped")));
             now += 16_000;
         }
         assert!(slot.is_some() && !io.held.is_empty());
@@ -2276,7 +2871,9 @@ mod tests {
         STOP.store(true, Ordering::Release);
         let lines = advance(&mut slot, now, &mut io);
         assert!(slot.is_none() && io.held.is_empty() && io.forced.is_none());
-        assert!(lines.iter().any(|l| l.contains("stopped by the key or the mod unloading")));
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("stopped by the key or the mod unloading")));
         assert_eq!(lines.last().unwrap(), "vr sidestep: end");
         assert!(!STOP.load(Ordering::Acquire) && !ACTIVE.load(Ordering::Acquire));
 
@@ -2293,8 +2890,19 @@ mod tests {
         STOP.store(true, Ordering::Release);
         let mut lines = advance(&mut slot, now, &mut io);
         lines.extend(advance(&mut slot, now + 16_000, &mut io));
-        assert!(slot.is_some() && io.held.len() == 1 && STOP.load(Ordering::Acquire) && ACTIVE.load(Ordering::Acquire));
-        assert_eq!(lines.iter().filter(|l| l.contains("stopped by the key")).count(), 1);
+        assert!(
+            slot.is_some()
+                && io.held.len() == 1
+                && STOP.load(Ordering::Acquire)
+                && ACTIVE.load(Ordering::Acquire)
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.contains("stopped by the key"))
+                .count(),
+            1
+        );
         io.stuck = false;
         let lines = advance(&mut slot, now + 32_000, &mut io);
         assert!(slot.is_none() && io.held.is_empty());
@@ -2310,7 +2918,9 @@ mod tests {
 
     #[test]
     fn any_pace_of_the_hook_calls_ends_with_the_keys_up() {
-        for every in [1_000u64, 7_000, 16_000, 33_000, 50_000, 100_000, 240_000, 700_000, 1_500_000] {
+        for every in [
+            1_000u64, 7_000, 16_000, 33_000, 50_000, 100_000, 240_000, 700_000, 1_500_000,
+        ] {
             for armed in [false, true] {
                 let mut io = Fake::new(|m| m.property || m.aim);
                 let mut run = Run::new(io.ped, if armed { plan(true) } else { classic() }, 0);
@@ -2320,16 +2930,26 @@ mod tests {
                     lines.append(&mut run.lines);
                     now += every;
                 }
-                assert!(run.finished && io.held.is_empty() && !io.aiming && io.forced.is_none(), "every {every}");
+                assert!(
+                    run.finished && io.held.is_empty() && !io.aiming && io.forced.is_none(),
+                    "every {every}"
+                );
                 let results = results(&lines);
                 assert_eq!(results.len(), if armed { 9 } else { 18 }, "every {every}");
                 // Calls too far apart for a "yes" to last: nothing is called a result.
                 if every > PAUSE_US {
-                    assert!(results.iter().all(|l| l.ends_with(": NOT MEASURED")), "every {every}");
+                    assert!(
+                        results.iter().all(|l| l.ends_with(": NOT MEASURED")),
+                        "every {every}"
+                    );
                 }
                 // At the paces the game has, every test is measured.
                 if every <= 50_000 {
-                    assert!(lines[lines.len() - 2].ends_with("not measured: none"), "every {every}: {}", lines[lines.len() - 2]);
+                    assert!(
+                        lines[lines.len() - 2].ends_with("not measured: none"),
+                        "every {every}: {}",
+                        lines[lines.len() - 2]
+                    );
                 }
             }
         }
@@ -2339,7 +2959,10 @@ mod tests {
     fn settings_name_the_method() {
         assert_eq!(Method::parse(Some("function")), Some(Method::FUNCTION));
         assert_eq!(Method::parse(Some("property")), Some(Method::PROPERTY));
-        assert_eq!(Method::parse(Some(" property + command ")), Some(Method::PROPERTY_COMMAND));
+        assert_eq!(
+            Method::parse(Some(" property + command ")),
+            Some(Method::PROPERTY_COMMAND)
+        );
         assert_eq!(Method::parse(Some("command")), Some(Method::COMMAND));
         assert_eq!(Method::parse(Some("off")), None);
         assert_eq!(Method::parse(Some("")), None);
@@ -2347,13 +2970,34 @@ mod tests {
         assert_eq!(Method::parse(None), None);
         assert_eq!(Method::PROPERTY_COMMAND.name(), "property+command");
         assert_eq!(Method::NOTHING.name(), "nothing");
-        assert_eq!(Method::parse(Some("property+orientation")), Some(Method::PROPERTY_ORIENTATION));
-        assert_eq!(Method::parse(Some("orientation")), Some(Method::ORIENTATION));
-        assert_eq!(Method::PROPERTY_COMMAND_ORIENTATION.name(), "property+command+orientation");
-        assert_eq!(Method::parse(Some(&Method::FUNCTION.name())), Some(Method::FUNCTION));
-        assert_eq!(Method::parse(Some("property+orientation+context")), Some(Method::PROPERTY_ORIENTATION_CONTEXT));
-        assert_eq!(Method::PROPERTY_CONTEXT_STANCE_BODY_FACING.name(), "property+context+stance+body+facing");
-        assert_eq!(Method::parse(Some("property+stance+body")), Some(Method::PROPERTY_STANCE_BODY));
+        assert_eq!(
+            Method::parse(Some("property+orientation")),
+            Some(Method::PROPERTY_ORIENTATION)
+        );
+        assert_eq!(
+            Method::parse(Some("orientation")),
+            Some(Method::ORIENTATION)
+        );
+        assert_eq!(
+            Method::PROPERTY_COMMAND_ORIENTATION.name(),
+            "property+command+orientation"
+        );
+        assert_eq!(
+            Method::parse(Some(&Method::FUNCTION.name())),
+            Some(Method::FUNCTION)
+        );
+        assert_eq!(
+            Method::parse(Some("property+orientation+context")),
+            Some(Method::PROPERTY_ORIENTATION_CONTEXT)
+        );
+        assert_eq!(
+            Method::PROPERTY_CONTEXT_STANCE_BODY_FACING.name(),
+            "property+context+stance+body+facing"
+        );
+        assert_eq!(
+            Method::parse(Some("property+stance+body")),
+            Some(Method::PROPERTY_STANCE_BODY)
+        );
         assert_eq!(Method::parse(Some("context")), Some(Method::CONTEXT));
     }
 }

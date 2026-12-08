@@ -76,7 +76,9 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use viper::events::GameEvent;
-use viper::{Camera, Chord, Error, Flow, Game, Key, Mod, Result, Rotation, ScriptHandle, TaskId, Vec3};
+use viper::{
+    Camera, Chord, Error, Flow, Game, Key, Mod, Result, Rotation, ScriptHandle, TaskId, Vec3,
+};
 use viper_rt::command::{self as raw, Args};
 use viper_rt::layout::game as cmd;
 use viper_rt::math::{basis, heading_of, rotation_of, wrap_angle};
@@ -249,7 +251,10 @@ impl PoseLink {
     }
 
     fn resolve(name: &str) -> Option<*const c_void> {
-        unsafe { viper::host::resolve_proc("kernelbase.dll", name).or_else(|| viper::host::resolve_proc("kernel32.dll", name)) }
+        unsafe {
+            viper::host::resolve_proc("kernelbase.dll", name)
+                .or_else(|| viper::host::resolve_proc("kernel32.dll", name))
+        }
     }
 
     fn try_open(&mut self, now: u64) {
@@ -257,7 +262,10 @@ impl PoseLink {
             return;
         }
         self.next_try_ms = now + RETRY_OPEN_MS;
-        let (Some(open), Some(map)) = (Self::resolve("OpenFileMappingW"), Self::resolve("MapViewOfFile")) else {
+        let (Some(open), Some(map)) = (
+            Self::resolve("OpenFileMappingW"),
+            Self::resolve("MapViewOfFile"),
+        ) else {
             return;
         };
         let open: OpenFileMappingW = unsafe { core::mem::transmute(open) };
@@ -311,7 +319,8 @@ impl PoseLink {
                 self.last_seq = s1;
                 self.last_change_ms = now;
             }
-            if now.saturating_sub(self.last_change_ms) > STALE_MS || p.flags & FLAG_ORIENTATION == 0 {
+            if now.saturating_sub(self.last_change_ms) > STALE_MS || p.flags & FLAG_ORIENTATION == 0
+            {
                 return None;
             }
             return Some(p);
@@ -347,7 +356,13 @@ struct HandsLink {
 
 impl HandsLink {
     const fn new() -> Self {
-        Self { base: 0, next_try_ms: 0, last_seq: 0, last_change_ms: 0, just_opened: false }
+        Self {
+            base: 0,
+            next_try_ms: 0,
+            last_seq: 0,
+            last_change_ms: 0,
+            just_opened: false,
+        }
     }
 
     fn try_open(&mut self, now: u64) {
@@ -355,7 +370,10 @@ impl HandsLink {
             return;
         }
         self.next_try_ms = now + RETRY_OPEN_MS;
-        let (Some(open), Some(map)) = (PoseLink::resolve("OpenFileMappingW"), PoseLink::resolve("MapViewOfFile")) else {
+        let (Some(open), Some(map)) = (
+            PoseLink::resolve("OpenFileMappingW"),
+            PoseLink::resolve("MapViewOfFile"),
+        ) else {
             return;
         };
         let open: OpenFileMappingW = unsafe { core::mem::transmute(open) };
@@ -396,7 +414,8 @@ impl HandsLink {
                 [0, 4, 8].map(|o| f32::from_bits(self.rd32(b + o)))
             };
             let raw = [at(0), at(1)];
-            let turned = |i: usize| [0, 4, 8, 12].map(|o| f32::from_bits(self.rd32(32 + 40 * i + o)));
+            let turned =
+                |i: usize| [0, 4, 8, 12].map(|o| f32::from_bits(self.rd32(32 + 40 * i + o)));
             let quats = [turned(0), turned(1)];
             core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
             if self.rd32(8) != s1 {
@@ -409,10 +428,17 @@ impl HandsLink {
             if now.saturating_sub(self.last_change_ms) > STALE_MS {
                 return None;
             }
-            let placed = |i: usize| ((flags >> (8 * i)) & HAND_PLACED == HAND_PLACED && raw[i].iter().all(|v| v.is_finite())).then_some(raw[i]);
+            let placed = |i: usize| {
+                ((flags >> (8 * i)) & HAND_PLACED == HAND_PLACED
+                    && raw[i].iter().all(|v| v.is_finite()))
+                .then_some(raw[i])
+            };
             let unit = |q: [f32; 4]| (q.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 0.01;
             let rot = |i: usize| placed(i).and(Some(quats[i]).filter(|q| unit(*q)));
-            return Some(Hands { pos: [placed(0), placed(1)], rot: [rot(0), rot(1)] });
+            return Some(Hands {
+                pos: [placed(0), placed(1)],
+                rot: [rot(0), rot(1)],
+            });
         }
         None
     }
@@ -455,7 +481,10 @@ impl GameLink {
             return;
         }
         self.next_try_ms = now + RETRY_OPEN_MS;
-        let (Some(open), Some(map)) = (PoseLink::resolve("OpenFileMappingW"), PoseLink::resolve("MapViewOfFile")) else {
+        let (Some(open), Some(map)) = (
+            PoseLink::resolve("OpenFileMappingW"),
+            PoseLink::resolve("MapViewOfFile"),
+        ) else {
             return;
         };
         let open: OpenFileMappingW = unsafe { core::mem::transmute(open) };
@@ -552,10 +581,26 @@ fn head_basis(q: Quat) -> Option<[Vec3; 3]> {
         return None;
     }
     let (x, y, z, w) = (x / n, y / n, z / n, w / n);
-    let right = [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)];
-    let up = [2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)];
-    let back = [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)];
-    Some([xr_to_game(right), xr_to_game([-back[0], -back[1], -back[2]]), xr_to_game(up)])
+    let right = [
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * (x * y + w * z),
+        2.0 * (x * z - w * y),
+    ];
+    let up = [
+        2.0 * (x * y - w * z),
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * (y * z + w * x),
+    ];
+    let back = [
+        2.0 * (x * z + w * y),
+        2.0 * (y * z - w * x),
+        1.0 - 2.0 * (x * x + y * y),
+    ];
+    Some([
+        xr_to_game(right),
+        xr_to_game([-back[0], -back[1], -back[2]]),
+        xr_to_game(up),
+    ])
 }
 
 /// `v` (in a frame turned by `heading`) in world axes.
@@ -565,7 +610,13 @@ fn turn(heading: f32, v: Vec3) -> Vec3 {
 }
 
 /// Camera rotation: body heading (mouse) + optional mouse pitch + head (recentered).
-fn compose(body_yaw: f32, body_pitch: f32, head: [Vec3; 3], center_yaw: f32, invert_roll: bool) -> Rotation {
+fn compose(
+    body_yaw: f32,
+    body_pitch: f32,
+    head: [Vec3; 3],
+    center_yaw: f32,
+    invert_roll: bool,
+) -> Rotation {
     let [r, f, u] = head.map(|v| turn(-center_yaw, v));
     let pitched = |v: Vec3| {
         // Rotate about the body's right axis (x) by body_pitch.
@@ -585,7 +636,10 @@ fn compose(body_yaw: f32, body_pitch: f32, head: [Vec3; 3], center_yaw: f32, inv
 fn headset_to_world(v: [f32; 3], body_yaw: f32, body_pitch: f32, center_yaw: f32) -> Vec3 {
     let v = turn(-center_yaw, xr_to_game(v));
     let (s, c) = (libm::sinf(body_pitch), libm::cosf(body_pitch));
-    turn(body_yaw, Vec3::new(v.x, v.y * c - v.z * s, v.y * s + v.z * c))
+    turn(
+        body_yaw,
+        Vec3::new(v.x, v.y * c - v.z * s, v.y * s + v.z * c),
+    )
 }
 
 /// Where the fingers of a hand that holds a controller point, and its thumb's side, in the
@@ -595,10 +649,19 @@ fn headset_to_world(v: [f32; 3], body_yaw: f32, body_pitch: f32, center_yaw: f32
 /// swung towards the thumb, and bent towards the back of the hand.
 fn grip_directions(q: [f32; 4], right: bool, tune: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
     let about = |axis: Vec3, deg: f32| -> [f32; 4] {
-        let (s, c) = (libm::sinf(deg.to_radians() * 0.5), libm::cosf(deg.to_radians() * 0.5));
+        let (s, c) = (
+            libm::sinf(deg.to_radians() * 0.5),
+            libm::cosf(deg.to_radians() * 0.5),
+        );
         [axis.x * s, axis.y * s, axis.z * s, c]
     };
-    let cross = |a: Vec3, b: Vec3| Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    let cross = |a: Vec3, b: Vec3| {
+        Vec3::new(
+            a.y * b.z - a.z * b.y,
+            a.z * b.x - a.x * b.z,
+            a.x * b.y - a.y * b.x,
+        )
+    };
     let (mut along, mut thumb) = (Vec3::new(0.0, -1.0, 0.0), Vec3::new(0.0, 0.0, -1.0));
     // The back of the hand: fingers x thumb on a right hand, the other way on a left one.
     let back = |along: Vec3, thumb: Vec3| cross(along, thumb) * if right { 1.0 } else { -1.0 };
@@ -617,9 +680,21 @@ fn grip_directions(q: [f32; 4], right: bool, tune: [f32; 3]) -> Option<([f32; 3]
 /// The wrist's place from the head, from the grip's (in the palm): `back` m back along the
 /// fingers and `depth` m towards the back of the hand, when the hand's directions (`turn`: its
 /// fingers and its thumb's side) are known.
-fn wrist_from_grip(grip: Vec3, turn: Option<(Vec3, Vec3)>, right: bool, back: f32, depth: f32) -> Vec3 {
-    let Some((along, thumb)) = turn else { return grip };
-    let cross = Vec3::new(along.y * thumb.z - along.z * thumb.y, along.z * thumb.x - along.x * thumb.z, along.x * thumb.y - along.y * thumb.x);
+fn wrist_from_grip(
+    grip: Vec3,
+    turn: Option<(Vec3, Vec3)>,
+    right: bool,
+    back: f32,
+    depth: f32,
+) -> Vec3 {
+    let Some((along, thumb)) = turn else {
+        return grip;
+    };
+    let cross = Vec3::new(
+        along.y * thumb.z - along.z * thumb.y,
+        along.z * thumb.x - along.x * thumb.z,
+        along.x * thumb.y - along.y * thumb.x,
+    );
     grip - along * back + cross * if right { depth } else { -depth }
 }
 
@@ -643,18 +718,48 @@ fn next_lead(lead: f32, ahead: f32, step: f32) -> f32 {
 
 /// The last head, pelvis and root bone read, for the log.
 fn head_line(f: &head::Follower) -> String {
-    let hp = f.last.map_or(String::from("-"), |(h, p)| alloc::format!("head ({:.2}, {:.2}, {:.2}) pelvis ({:.2}, {:.2}, {:.2})", h.x, h.y, h.z, p.x, p.y, p.z));
-    let root = f.last_root.map_or(String::from("not a transform"), |r| {
-        alloc::format!("q ({:.2}, {:.2}, {:.2}, {:.2}) t ({:.2}, {:.2}, {:.2})", r.q[0], r.q[1], r.q[2], r.q[3], r.t.x, r.t.y, r.t.z)
+    let hp = f.last.map_or(String::from("-"), |(h, p)| {
+        alloc::format!(
+            "head ({:.2}, {:.2}, {:.2}) pelvis ({:.2}, {:.2}, {:.2})",
+            h.x,
+            h.y,
+            h.z,
+            p.x,
+            p.y,
+            p.z
+        )
     });
-    alloc::format!("{hp} root {root}{}", if f.with_root { " (added)" } else { " (left out)" })
+    let root = f.last_root.map_or(String::from("not a transform"), |r| {
+        alloc::format!(
+            "q ({:.2}, {:.2}, {:.2}, {:.2}) t ({:.2}, {:.2}, {:.2})",
+            r.q[0],
+            r.q[1],
+            r.q[2],
+            r.q[3],
+            r.t.x,
+            r.t.y,
+            r.t.z
+        )
+    });
+    alloc::format!(
+        "{hp} root {root}{}",
+        if f.with_root {
+            " (added)"
+        } else {
+            " (left out)"
+        }
+    )
 }
 
 /// Where the eyes are from the head, in the ped's axes (x right, y forward): towards the view
 /// (`view` heading) from the body's own (`body` heading).
 fn eye_direction(view: f32, body: f32) -> Vec3 {
     let rel = wrap_angle(view - body);
-    if rel.is_finite() { basis(rel)[1] } else { Vec3::new(0.0, 1.0, 0.0) }
+    if rel.is_finite() {
+        basis(rel)[1]
+    } else {
+        Vec3::new(0.0, 1.0, 0.0)
+    }
 }
 
 /// Standing with empty hands (the stick at rest), where the body is held facing, and whether it
@@ -665,12 +770,21 @@ fn eye_direction(view: f32, body: f32) -> Vec3 {
 /// round to the head (`turn_body`), `None`: never. All radians. It also comes round when the
 /// body itself is that far from the head, held or not: after the game's aim the game turned the
 /// body away for a moment whatever it was held to (0.8.8).
-fn stand_direction(stand: Option<f32>, follow: bool, heading: f32, face: f32, turn: Option<f32>) -> (f32, bool) {
+fn stand_direction(
+    stand: Option<f32>,
+    follow: bool,
+    heading: f32,
+    face: f32,
+    turn: Option<f32>,
+) -> (f32, bool) {
     let at = stand.filter(|a| a.is_finite()).unwrap_or(heading);
     if !face.is_finite() || !at.is_finite() {
         return (at, false);
     }
-    let follow = follow || turn.is_some_and(|t| wrap_angle(face - at).abs() > t || wrap_angle(face - heading).abs() > t);
+    let follow = follow
+        || turn.is_some_and(|t| {
+            wrap_angle(face - at).abs() > t || wrap_angle(face - heading).abs() > t
+        });
     if !follow {
         return (at, false);
     }
@@ -680,7 +794,14 @@ fn stand_direction(stand: Option<f32>, follow: bool, heading: f32, face: f32, tu
 
 /// One step of turning the body to the view while standing still: whether it is (still) turning,
 /// and by how much to turn it now (radians, signed). `diff`: the view's heading less the body's.
-fn body_turn(turning: bool, diff: f32, speed: f32, dt: f32, start: f32, rate: f32) -> (bool, Option<f32>) {
+fn body_turn(
+    turning: bool,
+    diff: f32,
+    speed: f32,
+    dt: f32,
+    start: f32,
+    rate: f32,
+) -> (bool, Option<f32>) {
     let diff = wrap_angle(diff);
     if !diff.is_finite() || speed.is_nan() || speed >= STILL_SPEED {
         return (false, None);
@@ -690,7 +811,10 @@ fn body_turn(turning: bool, diff: f32, speed: f32, dt: f32, start: f32, rate: f3
     }
     let step = (rate * dt).clamp(0.0, diff.abs());
     let left = diff.abs() - step;
-    (left > TURN_DONE, (step > 0.0).then_some(step * diff.signum()))
+    (
+        left > TURN_DONE,
+        (step > 0.0).then_some(step * diff.signum()),
+    )
 }
 
 // --- Configuration ---------------------------------------------------------------------------------
@@ -818,7 +942,11 @@ fn model_word(mode: u32) -> &'static str {
 
 fn bool_setting(m: &Mod, key: &str, default: bool) -> bool {
     // Any case, as VIper's own settings (`hide_body = False` must not fall back to the default).
-    match m.setting(key).map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).as_deref() {
+    match m
+        .setting(key)
+        .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+        .as_deref()
+    {
         Some("true" | "1" | "si" | "sí" | "yes" | "on" | "verdadero") => true,
         Some("false" | "0" | "no" | "off" | "falso") => false,
         _ => default,
@@ -895,7 +1023,11 @@ impl Config {
             turn_body: bool_setting(m, "turn_body", true),
             turn_angle: f32_setting(m, "turn_angle", DEFAULT_TURN_ANGLE, 10.0, 170.0),
             turn_speed: f32_setting(m, "turn_speed", DEFAULT_TURN_SPEED, 30.0, 720.0),
-            head_move: match m.setting("head_move").map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).as_deref() {
+            head_move: match m
+                .setting("head_move")
+                .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+                .as_deref()
+            {
                 Some("attach" | "pegar") => HeadMove::Attach,
                 Some("coord") => HeadMove::Coord,
                 _ => HeadMove::Rare,
@@ -908,14 +1040,19 @@ impl Config {
             hand_turn: bool_setting(m, "hand_turn", true),
             hand_back: f32_setting(m, "hand_back", DEFAULT_HAND_BACK, 0.0, 0.2),
             hand_depth: f32_setting(m, "hand_depth", DEFAULT_HAND_DEPTH, -0.1, 0.1),
-            hand_tune: ["hand_roll", "hand_side", "hand_bend"].map(|key| f32_setting(m, key, 0.0, -180.0, 180.0)),
+            hand_tune: ["hand_roll", "hand_side", "hand_bend"]
+                .map(|key| f32_setting(m, key, 0.0, -180.0, 180.0)),
             shoulder_follow: f32_setting(m, "shoulder_follow", 1.0, 0.0, 1.0),
             clothes_follow: bool_setting(m, "clothes_follow", true),
             arm_frame: bool_setting(m, "arm_frame", true),
             body_follow: bool_setting(m, "body_follow", true),
             twin_follow: bool_setting(m, "twin_follow", true),
             arm_follow: bool_setting(m, "arm_follow", true),
-            arm_model: match m.setting("arm_model").map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).as_deref() {
+            arm_model: match m
+                .setting("arm_model")
+                .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+                .as_deref()
+            {
                 Some("feed") => Some(pose::MODEL_FEED),
                 Some("skip") => Some(pose::MODEL_SKIP),
                 Some("leave") => Some(pose::MODEL_LEAVE),
@@ -923,20 +1060,36 @@ impl Config {
             },
             hand_aim: bool_setting(m, "hand_aim", true),
             hand_move: bool_setting(m, "hand_move", false),
-            aim_record: match m.setting("aim_record").map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).as_deref() {
+            aim_record: match m
+                .setting("aim_record")
+                .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+                .as_deref()
+            {
                 Some("off") => None,
                 Some("watch") => Some(pose::RECORD_WATCH),
                 _ => Some(pose::RECORD_FAKE),
             },
-            aim_dot: match m.setting("aim_dot").map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).as_deref() {
+            aim_dot: match m
+                .setting("aim_dot")
+                .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+                .as_deref()
+            {
                 Some("off" | "no" | "false" | "0") => None,
                 None | Some("" | "auto" | "on" | "true" | "si" | "sí") => Some(0),
-                Some(w) => Some(w.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok()).unwrap_or_else(|| viper_rt::hash::joaat(w))),
+                Some(w) => Some(
+                    w.strip_prefix("0x")
+                        .and_then(|h| u32::from_str_radix(h, 16).ok())
+                        .unwrap_or_else(|| viper_rt::hash::joaat(w)),
+                ),
             },
             aim_dot_scale: f32_setting(m, "aim_dot_scale", 1.0, 0.01, 50.0),
             aim_dot_far: f32_setting(m, "aim_dot_far", 250.0, 1.0, 250.0),
             strafe: bool_setting(m, "strafe", true),
-            sidestep: sidestep::Method::parse(m.setting("sidestep").map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).as_deref()),
+            sidestep: sidestep::Method::parse(
+                m.setting("sidestep")
+                    .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+                    .as_deref(),
+            ),
             sidestep_armed: bool_setting(m, "sidestep_armed", true),
         }
     }
@@ -1160,9 +1313,18 @@ impl Rate {
     }
 
     fn describe(&self, secs: f32) -> String {
-        let per_s = if secs > 0.0 { self.n as f32 / secs } else { 0.0 };
+        let per_s = if secs > 0.0 {
+            self.n as f32 / secs
+        } else {
+            0.0
+        };
         if self.gaps == 0 {
-            return alloc::format!("{per_s:.1}/s n={} gap_us min/avg/max=-/-/- gp_changed={}/{}", self.n, self.gp_changed, self.gp_seen);
+            return alloc::format!(
+                "{per_s:.1}/s n={} gap_us min/avg/max=-/-/- gp_changed={}/{}",
+                self.n,
+                self.gp_changed,
+                self.gp_seen
+            );
         }
         alloc::format!(
             "{per_s:.1}/s n={} gap_us min/avg/max={}/{}/{} gp_changed={}/{}",
@@ -1331,7 +1493,18 @@ struct Moving {
 }
 
 impl Moving {
-    const NONE: Moving = Moving { n: 0, speed: 0.0, frame: 0.0, ahead: 0.0, lo: 0.0, hi: 0.0, vn: 0, vchk: 0.0, dn: 0, dset: 0.0 };
+    const NONE: Moving = Moving {
+        n: 0,
+        speed: 0.0,
+        frame: 0.0,
+        ahead: 0.0,
+        lo: 0.0,
+        hi: 0.0,
+        vn: 0,
+        vchk: 0.0,
+        dn: 0,
+        dset: 0.0,
+    };
 
     fn note(&mut self, speed: f32, frame: f32, ahead: f32) {
         if self.n == 0 {
@@ -1479,7 +1652,11 @@ impl Frame {
 
     /// The head now: the headset if it publishes, else the simulated head when on.
     fn head(&mut self, now_us: u64) -> (Option<[Vec3; 3]>, Option<Pose>) {
-        let dt = if self.last_us == 0 { 0.0 } else { (now_us.saturating_sub(self.last_us) as f32 / 1_000_000.0).min(MAX_DT) };
+        let dt = if self.last_us == 0 {
+            0.0
+        } else {
+            (now_us.saturating_sub(self.last_us) as f32 / 1_000_000.0).min(MAX_DT)
+        };
         self.last_us = now_us;
         let pose = self.link.read(now_us / 1000);
         if core::mem::take(&mut self.link.just_opened) {
@@ -1506,15 +1683,30 @@ impl Frame {
         self.head_kind = 1;
         let held = |vk: i32| viper::host::async_key_down(vk);
         let step = SIM_SPEED * dt;
-        if held(0x64) { self.sim[0] += step; } // Numpad4: left
-        if held(0x66) { self.sim[0] -= step; } // Numpad6: right
-        if held(0x68) { self.sim[1] += step; } // Numpad8: up
-        if held(0x62) { self.sim[1] -= step; } // Numpad2: down
-        if held(0x67) { self.sim[2] += step; } // Numpad7: roll
-        if held(0x69) { self.sim[2] -= step; } // Numpad9: roll
+        if held(0x64) {
+            self.sim[0] += step;
+        } // Numpad4: left
+        if held(0x66) {
+            self.sim[0] -= step;
+        } // Numpad6: right
+        if held(0x68) {
+            self.sim[1] += step;
+        } // Numpad8: up
+        if held(0x62) {
+            self.sim[1] -= step;
+        } // Numpad2: down
+        if held(0x67) {
+            self.sim[2] += step;
+        } // Numpad7: roll
+        if held(0x69) {
+            self.sim[2] -= step;
+        } // Numpad9: roll
         self.sim[1] = self.sim[1].clamp(-1.4, 1.4);
         // Same order as a real headset: yaw about +Y, then pitch about +X, then roll about +Z.
-        let q = quat_mul(quat_mul(axis_quat(1, self.sim[0]), axis_quat(0, self.sim[1])), axis_quat(2, self.sim[2]));
+        let q = quat_mul(
+            quat_mul(axis_quat(1, self.sim[0]), axis_quat(0, self.sim[1])),
+            axis_quat(2, self.sim[2]),
+        );
         (head_basis(q), None)
     }
 
@@ -1525,7 +1717,11 @@ impl Frame {
             return;
         }
         let cfg = self.config;
-        let body_pitch = if cfg.mouse_pitch && gp.pitch.is_finite() { gp.pitch.clamp(-1.4, 1.4) } else { 0.0 };
+        let body_pitch = if cfg.mouse_pitch && gp.pitch.is_finite() {
+            gp.pitch.clamp(-1.4, 1.4)
+        } else {
+            0.0
+        };
         let body_yaw = if gp.yaw.is_finite() { gp.yaw } else { 0.0 };
         let (head, pose) = self.head(now_us);
         if let Some(h) = head {
@@ -1536,7 +1732,15 @@ impl Frame {
         }
         let rot = match head {
             Some(h) => compose(body_yaw, body_pitch, h, self.center_yaw, cfg.invert_roll),
-            None => Rotation { pitch: if cfg.mouse_pitch { body_pitch } else { gp.pitch.clamp(-1.4, 1.4) }, roll: 0.0, yaw: body_yaw },
+            None => Rotation {
+                pitch: if cfg.mouse_pitch {
+                    body_pitch
+                } else {
+                    gp.pitch.clamp(-1.4, 1.4)
+                },
+                roll: 0.0,
+                yaw: body_yaw,
+            },
         };
         let turned = rot.pitch.is_finite() && rot.yaw.is_finite() && rot.roll.is_finite();
         if turned {
@@ -1560,13 +1764,17 @@ impl Frame {
         // where the game ignores the aim, and with a weapon in the hands too (`sidestep_armed`),
         // unless the player aims. Without those settings and with a weapon, the mod asks for the
         // game's aim (strafe.rs).
-        let me = self.target.filter(|t| t.on_foot && viper_rt::engine::local_ped() == t.ped);
+        let me = self
+            .target
+            .filter(|t| t.on_foot && viper_rt::engine::local_ped() == t.ped);
         let was = self.strafing || self.sidestepping;
         // A test walks the ped with the keys this reads as the stick: while one is on, neither
         // the aim nor the setting is asked for (the test does its own). And the stick is read
         // only where its answer is used.
         let testing = sidestep::active() || force::active();
-        let stick = (cfg.strafe && !testing && me.is_some_and(|t| t.armed || cfg.sidestep.is_some())).then(stick_now);
+        let stick =
+            (cfg.strafe && !testing && me.is_some_and(|t| t.armed || cfg.sidestep.is_some()))
+                .then(stick_now);
         let want = stick.is_some_and(|(lr, ud)| strafe::wanted(was, lr, ud));
         let armed = me.is_some_and(|t| t.armed);
         // With a weapon in the hands the mod does it itself (`own`), except while the player
@@ -1581,7 +1789,11 @@ impl Frame {
         // a walk ahead.
         let face = if turned { rot.yaw } else { body_yaw };
         let (mut side, mut standing) = (false, false);
-        if let (Some(method), Some(t), Some((lr, ud))) = (cfg.sidestep, me.filter(|t| !t.armed || (own && !aiming)), stick) {
+        if let (Some(method), Some(t), Some((lr, ud))) = (
+            cfg.sidestep,
+            me.filter(|t| !t.armed || (own && !aiming)),
+            stick,
+        ) {
             if want {
                 // SAFETY: inside the hook; `t.ped` is the local player's ped right now.
                 unsafe { sidestep::apply(method, t.ped, now_us, Some(face)) };
@@ -1589,18 +1801,29 @@ impl Frame {
                 self.side_us = now_us;
                 self.stand = Some(face);
                 self.stand_follow = false;
-            } else if method.holds_body() && lr.is_finite() && ud.is_finite() && libm::sqrtf(lr * lr + ud * ud) < STICK_REST {
+            } else if method.holds_body()
+                && lr.is_finite()
+                && ud.is_finite()
+                && libm::sqrtf(lr * lr + ud * ud) < STICK_REST
+            {
                 // The stick at rest: the body stays as it stands (after a step: as the step left
                 // it, while the ped comes to a stop), and comes round to the head once that
                 // looks far to a side. Only standing still: a ped the game itself walks (to a
                 // car's door) is the game's.
                 // SAFETY: `t.ped` is the local player's ped right now.
-                let (heading, vel) = unsafe { (viper_rt::engine::heading(t.ped), viper_rt::engine::velocity(t.ped)) };
+                let (heading, vel) = unsafe {
+                    (
+                        viper_rt::engine::heading(t.ped),
+                        viper_rt::engine::velocity(t.ped),
+                    )
+                };
                 let still = vel.is_some_and(|v| libm::sqrtf(v.x * v.x + v.y * v.y) < STILL_SPEED);
-                let stopping = self.stand.is_some() && now_us.saturating_sub(self.side_us) < STAND_GRACE_US;
+                let stopping =
+                    self.stand.is_some() && now_us.saturating_sub(self.side_us) < STAND_GRACE_US;
                 if heading.is_finite() && (still || stopping) {
                     let turn = cfg.turn_body.then(|| cfg.turn_angle.to_radians());
-                    let (at, follow) = stand_direction(self.stand, self.stand_follow, heading, face, turn);
+                    let (at, follow) =
+                        stand_direction(self.stand, self.stand_follow, heading, face, turn);
                     self.stand = Some(at);
                     self.stand_follow = follow;
                     // Coming to a stop (after a step, or after the aim) the game still has to
@@ -1608,7 +1831,11 @@ impl Frame {
                     // strafes turns to where it slides, whatever its body is held to (0.8.9:
                     // 69 degrees away for two seconds after the aim). Once it stands, the
                     // body's direction is enough.
-                    let how = if stopping { method } else { sidestep::Method::BODY };
+                    let how = if stopping {
+                        method
+                    } else {
+                        sidestep::Method::BODY
+                    };
                     // SAFETY: inside the hook; `t.ped` is the local player's ped right now.
                     unsafe { sidestep::apply(how, t.ped, now_us, Some(at)) };
                     standing = true;
@@ -1625,7 +1852,9 @@ impl Frame {
             self.stand_follow = false;
             // The aim that ends into a walk ahead leaves the ped to the game at once, as a step
             // does.
-            if (self.sidestepping || self.standing || (self.aimed && !aiming)) && !sidestep::active() {
+            if (self.sidestepping || self.standing || (self.aimed && !aiming))
+                && !sidestep::active()
+            {
                 sidestep::rest();
             }
             // While the player aims the game itself says "strafing": the mod says so too
@@ -1639,12 +1868,25 @@ impl Frame {
         self.aimed = aiming && !side && !standing;
         self.sidestepping = side;
         self.standing = standing;
-        HOLD.store(if side { 1 } else if standing { 2 } else { 0 }, Ordering::Release);
+        HOLD.store(
+            if side {
+                1
+            } else if standing {
+                2
+            } else {
+                0
+            },
+            Ordering::Release,
+        );
         // Field of view: the headset's vertical fov when it publishes one.
         let fov = match pose {
             Some(p) if cfg.fov_from_headset && p.flags & FLAG_FOV != 0 => {
                 let v = (p.fov_left[2] - p.fov_left[3]).to_degrees();
-                if v.is_finite() { v.clamp(MIN_FOV, MAX_FOV) } else { cfg.fov }
+                if v.is_finite() {
+                    v.clamp(MIN_FOV, MAX_FOV)
+                } else {
+                    cfg.fov
+                }
             }
             _ => cfg.fov,
         };
@@ -1653,7 +1895,13 @@ impl Frame {
         }
         // For the host: what this call turned the camera with.
         let driven = pose.is_some() && head.is_some() && turned;
-        self.game.turned(now_us / 1000, driven, self.link.last_seq, self.applied_fov, self.strafing);
+        self.game.turned(
+            now_us / 1000,
+            driven,
+            self.link.last_seq,
+            self.applied_fov,
+            self.strafing,
+        );
         if core::mem::take(&mut self.game.just_opened) {
             self.events |= EV_GAME_OPENED;
         }
@@ -1666,18 +1914,29 @@ impl Frame {
         if !self.config.arms {
             return;
         }
-        let Some(t) = self.target.filter(|t| viper_rt::engine::local_ped() == t.ped) else { return };
+        let Some(t) = self
+            .target
+            .filter(|t| viper_rt::engine::local_ped() == t.ped)
+        else {
+            return;
+        };
         // SAFETY: inside the hook (or the timer); `t.ped` is the local player's ped right now.
         if let Some(line) = unsafe { pose::prepare(t.ped) } {
             self.arm_note = Some(line);
         }
         let hands = self.hands.read(now_us / 1000);
         if core::mem::take(&mut self.hands.just_opened) {
-            self.arm_note.get_or_insert_with(|| String::from("vr arms: shared hands block opened (host 0.3 or later)"));
+            self.arm_note.get_or_insert_with(|| {
+                String::from("vr arms: shared hands block opened (host 0.3 or later)")
+            });
         }
         let mut goals = [None; 2];
         let mut turns = [None; 2];
-        if let (Some(h), Some(p), Some(eyes)) = (hands, pose.filter(|p| p.flags & FLAG_POSITION != 0), self.applied_off) {
+        if let (Some(h), Some(p), Some(eyes)) = (
+            hands,
+            pose.filter(|p| p.flags & FLAG_POSITION != 0),
+            self.applied_off,
+        ) {
             let cfg = self.config;
             // SAFETY: as above.
             let axes = unsafe { viper_rt::engine::basis(t.ped) };
@@ -1686,11 +1945,23 @@ impl Frame {
                 let Some(at) = h.pos[k] else { continue };
                 let grip = world([at[0] - p.pos[0], at[1] - p.pos[1], at[2] - p.pos[2]]);
                 // How the hand is turned, if the controller says: its fingers and its thumb's side.
-                let turn = h.rot[k].filter(|_| cfg.hand_turn).and_then(|q| grip_directions(q, k == 1, cfg.hand_tune)).map(|(a, t)| (world(a), world(t)));
-                *goal = hand_goal(eyes, wrist_from_grip(grip, turn, k == 1, cfg.hand_back, cfg.hand_depth), axes);
+                let turn = h.rot[k]
+                    .filter(|_| cfg.hand_turn)
+                    .and_then(|q| grip_directions(q, k == 1, cfg.hand_tune))
+                    .map(|(a, t)| (world(a), world(t)));
+                *goal = hand_goal(
+                    eyes,
+                    wrist_from_grip(grip, turn, k == 1, cfg.hand_back, cfg.hand_depth),
+                    axes,
+                );
                 self.arm_goals[k] += u32::from(goal.is_some());
                 let [r, f, u] = axes;
-                turns[k] = goal.and(turn).map(|(a, t)| (Vec3::new(a.dot(r), a.dot(f), a.dot(u)), Vec3::new(t.dot(r), t.dot(f), t.dot(u))));
+                turns[k] = goal.and(turn).map(|(a, t)| {
+                    (
+                        Vec3::new(a.dot(r), a.dot(f), a.dot(u)),
+                        Vec3::new(t.dot(r), t.dot(f), t.dot(u)),
+                    )
+                });
             }
         }
         pose::set_goals(now_us, goals, turns);
@@ -1734,8 +2005,19 @@ impl Frame {
         let source = || f.bones.as_ref().map_or(String::new(), |b| b.source.clone());
         let last = || head_line(f);
         match news {
-            Some(true) => self.note = Some(alloc::format!("vr head: found ({}); the camera rides on the head now | {}", source(), last())),
-            Some(false) => self.note = Some(alloc::format!("vr head: no longer reads as a body standing up: back to the fixed offset | {}", last())),
+            Some(true) => {
+                self.note = Some(alloc::format!(
+                    "vr head: found ({}); the camera rides on the head now | {}",
+                    source(),
+                    last()
+                ))
+            }
+            Some(false) => {
+                self.note = Some(alloc::format!(
+                    "vr head: no longer reads as a body standing up: back to the fixed offset | {}",
+                    last()
+                ))
+            }
             None => {}
         }
         let head = match read {
@@ -1745,15 +2027,28 @@ impl Frame {
             }
             // A short run of bad reads keeps the last good head.
             head::Read::Doubtful => {
-                if !self.follower.trusted && (self.note_at_us == 0 || now_us.saturating_sub(self.note_at_us) > HEAD_NOTE_US) {
+                if !self.follower.trusted
+                    && (self.note_at_us == 0
+                        || now_us.saturating_sub(self.note_at_us) > HEAD_NOTE_US)
+                {
                     self.note_at_us = now_us;
-                    self.note = Some(alloc::format!("vr head: read, not trusted yet ({}) | {}", source(), last()));
+                    self.note = Some(alloc::format!(
+                        "vr head: read, not trusted yet ({}) | {}",
+                        source(),
+                        last()
+                    ));
                 }
-                if self.follower.trusted { self.last_head } else { None }
+                if self.follower.trusted {
+                    self.last_head
+                } else {
+                    None
+                }
             }
             head::Read::Failed(why) => {
                 if cfg.follow_head && self.follower.failure.as_ref() != Some(&why) {
-                    self.note = Some(alloc::format!("vr head: {why}: the camera keeps the fixed offset"));
+                    self.note = Some(alloc::format!(
+                        "vr head: {why}: the camera keeps the fixed offset"
+                    ));
                     self.follower.failure = Some(why);
                 }
                 None
@@ -1769,13 +2064,25 @@ impl Frame {
         let goal = match head {
             Some(h) => {
                 let g = h + ahead * cfg.eye_forward + Vec3::new(0.0, 0.0, cfg.eye_up);
-                Vec3::new(g.x.clamp(-0.5, 0.5), g.y.clamp(-0.5, 0.9), g.z.clamp(-0.2, 1.2))
+                Vec3::new(
+                    g.x.clamp(-0.5, 0.5),
+                    g.y.clamp(-0.5, 0.9),
+                    g.z.clamp(-0.2, 1.2),
+                )
             }
             None => t.base,
         };
-        let dt = if self.follow_us == 0 { 0.0 } else { (now_us.saturating_sub(self.follow_us) as f32 / 1_000_000.0).min(MAX_DT) };
+        let dt = if self.follow_us == 0 {
+            0.0
+        } else {
+            (now_us.saturating_sub(self.follow_us) as f32 / 1_000_000.0).min(MAX_DT)
+        };
         self.follow_us = now_us;
-        let ease = if cfg.head_smooth <= 0.0 { 1.0 } else { 1.0 - libm::expf(-dt / cfg.head_smooth) };
+        let ease = if cfg.head_smooth <= 0.0 {
+            1.0
+        } else {
+            1.0 - libm::expf(-dt / cfg.head_smooth)
+        };
         let off = match self.cam_off {
             Some(c) if !rare => c + (goal - c) * ease,
             _ => goal,
@@ -1787,13 +2094,25 @@ impl Frame {
         let mut off = off;
         if t.on_foot {
             // SAFETY: `t.ped` is the live local player ped (checked above).
-            let (at, [r, f, u], vel) = unsafe { (viper_rt::engine::position(t.ped), viper_rt::engine::basis(t.ped), viper_rt::engine::velocity(t.ped)) };
+            let (at, [r, f, u], vel) = unsafe {
+                (
+                    viper_rt::engine::position(t.ped),
+                    viper_rt::engine::basis(t.ped),
+                    viper_rt::engine::velocity(t.ped),
+                )
+            };
             let frame = {
                 // SAFETY: GET_FRAME_TIME takes no arguments and returns an f32.
                 let s = unsafe { raw::call(&cmd::GET_FRAME_TIME, &Args::new(), 1) }.f32();
-                if s.is_finite() { s.clamp(0.0, 0.1) } else { 0.0 }
+                if s.is_finite() {
+                    s.clamp(0.0, 0.1)
+                } else {
+                    0.0
+                }
             };
-            let vel = vel.filter(|v| v.is_finite() && v.length() < 50.0).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
+            let vel = vel
+                .filter(|v| v.is_finite() && v.length() < 50.0)
+                .unwrap_or(Vec3::new(0.0, 0.0, 0.0));
             let speed = vel.length();
             // Attached (not placed): a bit further ahead while running, where the head leans.
             if !place && speed > MOVING_SPEED {
@@ -1805,7 +2124,9 @@ impl Frame {
                 // Where the game drew the camera last, against where the eyes are now and where
                 // this mod last put it (placed: the world point; attached: the offset on the ped now).
                 // SAFETY: GET_FINAL_RENDERED_CAM_COORD takes no arguments and returns a Vec3.
-                let drawn = unsafe { raw::call(&cmd::GET_FINAL_RENDERED_CAM_COORD, &Args::new(), 2) }.vec3();
+                let drawn =
+                    unsafe { raw::call(&cmd::GET_FINAL_RENDERED_CAM_COORD, &Args::new(), 2) }
+                        .vec3();
                 let dir = vel * (1.0 / speed);
                 let along = |v: Vec3| v.x * dir.x + v.y * dir.y + v.z * dir.z;
                 let ahead = along(drawn - eyes);
@@ -1814,7 +2135,11 @@ impl Frame {
                     if place && cfg.auto_lead && !self.lead_fixed && frame > 0.0 {
                         lead_frames = next_lead(lead_frames, ahead, speed * frame);
                     }
-                    let put = if place { self.last_world } else { self.applied_off.map(|o| at + r * o.x + f * o.y + u * o.z) };
+                    let put = if place {
+                        self.last_world
+                    } else {
+                        self.applied_off.map(|o| at + r * o.x + f * o.y + u * o.z)
+                    };
                     if let Some(w) = put {
                         let d = along(drawn - w);
                         if d.abs() < 3.0 {
@@ -1855,8 +2180,16 @@ impl Frame {
         if self.applied_off.is_some_and(|a| (a - off).length() < 0.002) {
             return;
         }
-        let (far, every) = if t.on_foot { (FOOT_REATTACH_M, FOOT_REATTACH_US) } else { (VEHICLE_REATTACH_M, VEHICLE_REATTACH_US) };
-        if rare && self.applied_off.is_some_and(|a| (a - off).length() < far || now_us.saturating_sub(self.attach_us) < every) {
+        let (far, every) = if t.on_foot {
+            (FOOT_REATTACH_M, FOOT_REATTACH_US)
+        } else {
+            (VEHICLE_REATTACH_M, VEHICLE_REATTACH_US)
+        };
+        if rare
+            && self.applied_off.is_some_and(|a| {
+                (a - off).length() < far || now_us.saturating_sub(self.attach_us) < every
+            })
+        {
             return;
         }
         self.attach_us = now_us;
@@ -1936,7 +2269,10 @@ impl Frame {
             self.diag.timer_writes += 1;
             self.update(now_us, gp);
         }
-        (self.report(now_us, false), core::mem::take(&mut self.events))
+        (
+            self.report(now_us, false),
+            core::mem::take(&mut self.events),
+        )
     }
 
     /// The rate report, once every [`DIAG_US`] (then a new window); with `last` (VR being turned
@@ -1947,9 +2283,17 @@ impl Frame {
             return None;
         }
         let secs = span as f32 / 1_000_000.0;
-        let moving = alloc::format!("{} lead {:.2} frames", self.mv.describe(), self.lead.unwrap_or(self.config.lead_frames));
+        let moving = alloc::format!(
+            "{} lead {:.2} frames",
+            self.mv.describe(),
+            self.lead.unwrap_or(self.config.lead_frames)
+        );
         let d = &self.diag;
-        let ms_per_frame = if d.new_frames > 0 { d.game_ms as f32 / d.new_frames as f32 } else { 0.0 };
+        let ms_per_frame = if d.new_frames > 0 {
+            d.game_ms as f32 / d.new_frames as f32
+        } else {
+            0.0
+        };
         let cost_avg = d.cost_sum_us.checked_div(u64::from(d.calls.n)).unwrap_or(0);
         let head = match self.head_kind {
             2 => "headset",
@@ -1999,13 +2343,20 @@ fn gameplay_rotation() -> Rotation {
     // SAFETY: GET_GAMEPLAY_CAM_ROT is `(i32 order) -> Vec3` (two result slots); called inside the
     // hook, after VIper set the mod up (from the timer, or with LIVE set).
     let v = unsafe { raw::call(&cmd::GET_GAMEPLAY_CAM_ROT, &a, 2) }.vec3();
-    Rotation { pitch: v.x, roll: v.y, yaw: v.z }
+    Rotation {
+        pitch: v.x,
+        roll: v.y,
+        yaw: v.z,
+    }
 }
 
 /// The movement stick as the game reads it now (`viper::controls::value` without a `Game`):
 /// left/right (-1 to 1) and ahead/back (-1 ahead to 1 back).
 fn stick_now() -> (f32, f32) {
-    (control_now(viper::controls::MOVE_LR), control_now(viper::controls::MOVE_UD))
+    (
+        control_now(viper::controls::MOVE_LR),
+        control_now(viper::controls::MOVE_UD),
+    )
 }
 
 /// One of the game's inputs as it reads it now (`viper::controls::value` without a `Game`).
@@ -2099,14 +2450,23 @@ fn dot_pixels(rgb: [u8; 3]) -> alloc::vec::Vec<u8> {
 }
 
 /// The picture `which` (0 the red dot, 1 the green mark) once the game has made it.
-fn dot_picture(g: &Game<'_>, p: &mut DotPicture, which: usize) -> Option<(viper::textures::TextureDict, u32)> {
+fn dot_picture(
+    g: &Game<'_>,
+    p: &mut DotPicture,
+    which: usize,
+) -> Option<(viper::textures::TextureDict, u32)> {
     if p.ready.is_some() || p.failed {
         return p.ready;
     }
     let Some((tex, hash)) = p.asked else {
         // A name of its own per copy of the mod: the one before may still be loaded.
         let name = alloc::format!("viper_vr_dot{which}_{:x}", game_timer());
-        match g.create_texture(&name, DOT_PX, DOT_PX, &dot_pixels([[255, 30, 20], [40, 255, 60]][which])) {
+        match g.create_texture(
+            &name,
+            DOT_PX,
+            DOT_PX,
+            &dot_pixels([[255, 30, 20], [40, 255, 60]][which]),
+        ) {
             Ok(tex) => p.asked = Some((tex, viper::textures::hash(&name))),
             Err(e) => {
                 p.failed = true;
@@ -2130,7 +2490,11 @@ fn dot_picture(g: &Game<'_>, p: &mut DotPicture, which: usize) -> Option<(viper:
 fn dot_axes(r: Rotation) -> [Vec3; 3] {
     let fwd = viper_rt::math::look_direction(r);
     let right0 = Vec3::new(libm::cosf(r.yaw), libm::sinf(r.yaw), 0.0);
-    let up0 = Vec3::new(right0.y * fwd.z - right0.z * fwd.y, right0.z * fwd.x - right0.x * fwd.z, right0.x * fwd.y - right0.y * fwd.x);
+    let up0 = Vec3::new(
+        right0.y * fwd.z - right0.z * fwd.y,
+        right0.z * fwd.x - right0.x * fwd.z,
+        right0.x * fwd.y - right0.y * fwd.x,
+    );
     let (s, c) = (libm::sinf(r.roll), libm::cosf(r.roll));
     [right0 * c - up0 * s, fwd, up0 * c + right0 * s]
 }
@@ -2146,7 +2510,10 @@ fn dot_screen(view: &viper::CameraView, place: Vec3) -> Option<(f32, f32)> {
     if !seen {
         return None;
     }
-    let (x, y) = (d.dot(right) / (depth * t * (16.0 / 9.0)), d.dot(up) / (depth * t));
+    let (x, y) = (
+        d.dot(right) / (depth * t * (16.0 / 9.0)),
+        d.dot(up) / (depth * t),
+    );
     (x.abs() <= 1.0 && y.abs() <= 1.0).then_some((960.0 + 960.0 * x, 540.0 - 540.0 * y))
 }
 
@@ -2167,7 +2534,12 @@ fn dot_put(g: &Game<'_>, p: &mut DotPicture, which: usize, at: Option<(f32, f32)
     let (x, y) = (libm::roundf(x), libm::roundf(y));
     let pack = dot_pack(x, y, side);
     if shown.swap(pack, Ordering::Relaxed) != pack {
-        let rect = viper::textures::ImageRect { x: (x - side * 0.5) * DOT_UI, y: (y - side * 0.5) * DOT_UI, width: side * DOT_UI, height: side * DOT_UI };
+        let rect = viper::textures::ImageRect {
+            x: (x - side * 0.5) * DOT_UI,
+            y: (y - side * 0.5) * DOT_UI,
+            width: side * DOT_UI,
+            height: side * DOT_UI,
+        };
         if let Err(e) = g.show_image(DOT_IMAGE + which as u32, dict, hash, rect) {
             viper::log!("vr dot: image {which} not shown: {e}");
         }
@@ -2186,7 +2558,8 @@ fn dot_hide(g: &Game<'_>) {
 /// The dot's side on screen now (UI pixels).
 fn dot_side() -> f32 {
     let pick = DOT_PICK.load(Ordering::Relaxed) as usize % DOT_SIZES.len();
-    (DOT_SIDE * DOT_SIZES[pick] * f32::from_bits(DOT_SCALE.load(Ordering::Relaxed))).clamp(2.0, 400.0)
+    (DOT_SIDE * DOT_SIZES[pick] * f32::from_bits(DOT_SCALE.load(Ordering::Relaxed)))
+        .clamp(2.0, 400.0)
 }
 
 /// Ctrl+Num0: the dot on or off.
@@ -2197,22 +2570,46 @@ fn dot_switch(g: &Game<'_>) -> Result<()> {
     if !on {
         dot_hide(g);
     }
-    viper::log!("vr dot: {} from now | {}", if on { "on" } else { "off" }, dot_note());
-    g.notify(if on { "VR: punto de impacto ON" } else { "VR: punto de impacto OFF" })
+    viper::log!(
+        "vr dot: {} from now | {}",
+        if on { "on" } else { "off" },
+        dot_note()
+    );
+    g.notify(if on {
+        "VR: punto de impacto ON"
+    } else {
+        "VR: punto de impacto OFF"
+    })
 }
 
 /// Shift+NumMenos: the dot's next size (and the dot on).
 fn dot_next(g: &Game<'_>) -> Result<()> {
-    DOT_PICK.store((DOT_PICK.load(Ordering::Relaxed) + 1) % DOT_SIZES.len() as u32, Ordering::Relaxed);
+    DOT_PICK.store(
+        (DOT_PICK.load(Ordering::Relaxed) + 1) % DOT_SIZES.len() as u32,
+        Ordering::Relaxed,
+    );
     DOT_ON.store(true, Ordering::Relaxed);
     start_dot(g);
-    viper::log!("vr dot: side {:.0} of the screen's 1920 from now | {}", dot_side(), dot_note());
-    g.notify(&alloc::format!("VR: punto de impacto: medida {:.0}", dot_side()))
+    viper::log!(
+        "vr dot: side {:.0} of the screen's 1920 from now | {}",
+        dot_side(),
+        dot_note()
+    );
+    g.notify(&alloc::format!(
+        "VR: punto de impacto: medida {:.0}",
+        dot_side()
+    ))
 }
 
 /// For the log: what the dot did so far.
 fn dot_note() -> String {
-    let at = |n: u64| if n == 0 { String::from("not shown") } else { alloc::format!("at [{}, {}]", (n >> 32) & 0xFFFF, (n >> 16) & 0xFFFF) };
+    let at = |n: u64| {
+        if n == 0 {
+            String::from("not shown")
+        } else {
+            alloc::format!("at [{}, {}]", (n >> 32) & 0xFFFF, (n >> 16) & 0xFFFF)
+        }
+    };
     alloc::format!(
         "dot: {}, side {:.0}, {} runs with a gun line, {} lines met something, {} runs with the dot on screen, last {:.2} m ahead, dot {}, muzzle mark {}",
         if DOT_ON.load(Ordering::Relaxed) { "on" } else { "off" },
@@ -2231,15 +2628,24 @@ fn dot_note() -> String {
 /// a second, green mark goes on the muzzle: it shows in the captures whether the places on screen
 /// are worked out right.
 fn dot_tick(g: &Game<'_>, pictures: &mut [DotPicture; 2]) -> Result<Flow> {
-    let Some(l) = pose::gun_line().filter(|_| DOT_ON.load(Ordering::Relaxed) && pose::hand_aim()) else {
+    let Some(l) = pose::gun_line().filter(|_| DOT_ON.load(Ordering::Relaxed) && pose::hand_aim())
+    else {
         dot_hide(g);
         return Ok(Flow::Continue);
     };
     let runs = DOT_RUNS.fetch_add(1, Ordering::Relaxed);
     let far = f32::from_bits(DOT_FAR.load(Ordering::Relaxed));
     let me = g.player().ok().map(|p| p.entity());
-    let hits = viper::query::Hits::MAP | viper::query::Hits::VEHICLES | viper::query::Hits::PEDS | viper::query::Hits::OBJECTS;
-    let ahead = match g.raycast(l.start + l.dir * 0.3, l.start + l.dir * far, hits, me.as_ref()) {
+    let hits = viper::query::Hits::MAP
+        | viper::query::Hits::VEHICLES
+        | viper::query::Hits::PEDS
+        | viper::query::Hits::OBJECTS;
+    let ahead = match g.raycast(
+        l.start + l.dir * 0.3,
+        l.start + l.dir * far,
+        hits,
+        me.as_ref(),
+    ) {
         Ok(Some(hit)) => {
             DOT_HITS.fetch_add(1, Ordering::Relaxed);
             (hit.position - l.start).length().clamp(0.3, far)
@@ -2253,12 +2659,28 @@ fn dot_tick(g: &Game<'_>, pictures: &mut [DotPicture; 2]) -> Result<Flow> {
     let at = dot_screen(&view, l.start + l.dir * ahead);
     dot_put(g, dot, 0, at, side);
     let test = pose::mode() == pose::SIM;
-    dot_put(g, mark, 1, dot_screen(&view, l.start).filter(|_| test), libm::roundf(side * 0.6).max(2.0));
+    dot_put(
+        g,
+        mark,
+        1,
+        dot_screen(&view, l.start).filter(|_| test),
+        libm::roundf(side * 0.6).max(2.0),
+    );
     if at.is_some() {
         DOT_DRAWN.fetch_add(1, Ordering::Relaxed);
     }
     if runs.is_multiple_of(60) {
-        viper::log!("vr dot: fov {:.1}, eyes [{:.2}, {:.2}, {:.2}], muzzle [{:.2}, {:.2}, {:.2}] | {}", view.fov, view.position.x, view.position.y, view.position.z, l.start.x, l.start.y, l.start.z, dot_note());
+        viper::log!(
+            "vr dot: fov {:.1}, eyes [{:.2}, {:.2}, {:.2}], muzzle [{:.2}, {:.2}, {:.2}] | {}",
+            view.fov,
+            view.position.x,
+            view.position.y,
+            view.position.z,
+            l.start.x,
+            l.start.y,
+            l.start.z,
+            dot_note()
+        );
     }
     Ok(Flow::Continue)
 }
@@ -2298,7 +2720,12 @@ fn on_hook_call() {
         // The counts once, a few seconds into the test (0.9.6's never reached the log: the game
         // closed before the test went off).
         let at = ARM_REPORT_US.load(Ordering::Relaxed);
-        if at != 0 && now_us >= at && ARM_REPORT_US.compare_exchange(at, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+        if at != 0
+            && now_us >= at
+            && ARM_REPORT_US
+                .compare_exchange(at, 0, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+        {
             viper::log!("vr arms: 5 s into the test | {}", pose::describe());
         }
     }
@@ -2319,7 +2746,8 @@ fn on_hook_call() {
 
 #[cfg_attr(test, allow(dead_code))]
 fn register(m: &mut Mod) {
-    m.author("Axel").description("VR: camara en primera persona que sigue la cabeza (Numpad0)");
+    m.author("Axel")
+        .description("VR: camara en primera persona que sigue la cabeza (Numpad0)");
     let config = Config::from_mod(m);
     // The settings in effect (viper.toml's `[mod]` wins over viper_vr.toml; a value that doesn't
     // read is the default), so a test log says what was tested.
@@ -2390,13 +2818,17 @@ fn register(m: &mut Mod) {
     pose::set_body_follow(config.body_follow);
     pose::set_twin_follow(config.twin_follow);
     pose::set_arm_follow(config.arm_follow);
-    pose::set_model_mode(config.arm_model.unwrap_or(pose::MODEL_LEAVE), config.arm_model.is_some());
+    pose::set_model_mode(
+        config.arm_model.unwrap_or(pose::MODEL_LEAVE),
+        config.arm_model.is_some(),
+    );
     pose::set_hand_aim(config.hand_aim);
     pose::set_hand_move(config.hand_move);
     pose::set_record_mode(config.aim_record.unwrap_or(0));
     if let Some(raw) = m.setting("sidestep") {
         let word = raw.trim().trim_matches('"').to_ascii_lowercase();
-        if config.sidestep.is_none() && !matches!(word.as_str(), "" | "off" | "no" | "false" | "0") {
+        if config.sidestep.is_none() && !matches!(word.as_str(), "" | "off" | "no" | "false" | "0")
+        {
             viper::log!("vr: sidestep = '{word}' not understood (words joined by +, as in property+body): off");
         }
     }
@@ -2422,7 +2854,9 @@ fn register(m: &mut Mod) {
     let s = shared.clone();
     m.action("toggle", Key::Numpad0, move |g| toggle(g, &s));
     m.action("recenter", Key::Numpad5, |g| {
-        FRAME.with(|f| f.want_recenter = true).ok_or_else(|| busy(g))?;
+        FRAME
+            .with(|f| f.want_recenter = true)
+            .ok_or_else(|| busy(g))?;
         g.notify("VR: recentrado")
     });
     m.action("simulate", Chord::new(Key::Numpad5).ctrl(), |g| {
@@ -2444,12 +2878,20 @@ fn register(m: &mut Mod) {
 
     // Tests without anyone at the controls: the player runs (Ctrl+Num1) or sprints (Ctrl+Num3)
     // 25 m towards where the camera looks, and Ctrl+Num2 stops it.
-    m.action("test_run", Chord::new(Key::Numpad1).ctrl(), |g| test_run(g, viper::Gait::Run));
-    m.action("test_sprint", Chord::new(Key::Numpad3).ctrl(), |g| test_run(g, viper::Gait::Sprint));
+    m.action("test_run", Chord::new(Key::Numpad1).ctrl(), |g| {
+        test_run(g, viper::Gait::Run)
+    });
+    m.action("test_sprint", Chord::new(Key::Numpad3).ctrl(), |g| {
+        test_run(g, viper::Gait::Sprint)
+    });
     // The lead by hand (auto_lead then leaves it alone): the report of the runs so far goes to
     // the log first, so each lead gets its own numbers.
-    m.action("lead_less", Chord::new(Key::NumpadSubtract).ctrl(), |g| set_lead(g, -1.0));
-    m.action("lead_more", Chord::new(Key::NumpadAdd).ctrl(), |g| set_lead(g, 1.0));
+    m.action("lead_less", Chord::new(Key::NumpadSubtract).ctrl(), |g| {
+        set_lead(g, -1.0)
+    });
+    m.action("lead_more", Chord::new(Key::NumpadAdd).ctrl(), |g| {
+        set_lead(g, 1.0)
+    });
     // A test of the arms without a headset (see pose.rs): both hands circle, at the sides and
     // in front of the chest. On/off; the counts go to the log each time.
     m.action("arm_test", Chord::new(Key::NumpadMultiply).ctrl(), |g| {
@@ -2473,7 +2915,11 @@ fn register(m: &mut Mod) {
                 // SAFETY: on the home thread; patches the game's model function the first time.
                 viper::log!("vr arms: model detour: {}", unsafe { pose::start_model() });
                 // SAFETY: on the home thread; patches the game's shot function the first time.
-                viper::log!("vr aim: shot detour: {}; muzzle detour: {}", unsafe { pose::start_vector() }, unsafe { pose::start_record() });
+                viper::log!(
+                    "vr aim: shot detour: {}; muzzle detour: {}",
+                    unsafe { pose::start_vector() },
+                    unsafe { pose::start_record() }
+                );
                 start_dot(g);
                 g.notify("VR: prueba de brazos ON")
             }
@@ -2529,7 +2975,12 @@ fn register(m: &mut Mod) {
     // checks for a weapon.
     let watch_list: alloc::vec::Vec<String> = m
         .setting("watch_fields")
-        .map(|v| v.split(',').map(|n| String::from(n.trim())).filter(|n| !n.is_empty()).collect())
+        .map(|v| {
+            v.split(',')
+                .map(|n| String::from(n.trim()))
+                .filter(|n| !n.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     m.action("aim_watch", Chord::new(Key::NumpadDivide).shift(), move |g| {
         static ON: AtomicBool = AtomicBool::new(false);
@@ -2593,7 +3044,11 @@ fn register(m: &mut Mod) {
                 Ok(Flow::Continue)
             });
         }
-        g.notify(if on { "VR: sonda de movimiento ON" } else { "VR: sonda de movimiento OFF" })
+        g.notify(if on {
+            "VR: sonda de movimiento ON"
+        } else {
+            "VR: sonda de movimiento OFF"
+        })
     });
     // Tests of the walking sideways and backwards (strafe.rs) without a headset, with Darner's
     // keyboard and mouse on: Ctrl+Num8 lets the mod hold the right mouse button (the aim) itself.
@@ -2604,8 +3059,15 @@ fn register(m: &mut Mod) {
             strafe::stop();
         }
         strafe::set_mouse(on);
-        viper::log!("vr strafe: the mod holds the right mouse button itself: {}", if on { "on" } else { "off" });
-        g.notify(if on { "VR: paso lateral con el raton ON" } else { "VR: paso lateral con el raton OFF" })
+        viper::log!(
+            "vr strafe: the mod holds the right mouse button itself: {}",
+            if on { "on" } else { "off" }
+        );
+        g.notify(if on {
+            "VR: paso lateral con el raton ON"
+        } else {
+            "VR: paso lateral con el raton OFF"
+        })
     });
     // Ctrl+Num4: what changes inside the player's ped while it aims (probe.rs). The list goes
     // to the log, a few lines at a time.
@@ -2617,7 +3079,10 @@ fn register(m: &mut Mod) {
         let armed = g.player().ok().and_then(|p| p.is_armed().ok());
         match probe::start(viper_rt::sys::now_us(), armed.unwrap_or(false)) {
             Ok(what) => {
-                viper::log!("vr probe: started, armed {}: {what}", armed.map_or("?", |a| if a { "yes" } else { "no" }));
+                viper::log!(
+                    "vr probe: started, armed {}: {what}",
+                    armed.map_or("?", |a| if a { "yes" } else { "no" })
+                );
                 g.every(200, |_| {
                     let (lines, over) = probe::drain(40);
                     for line in lines {
@@ -2635,7 +3100,11 @@ fn register(m: &mut Mod) {
     });
     // Ctrl+Num6: with empty hands, forces what the probe runs found to follow the aim only with
     // a weapon, to find what makes the ped walk sideways facing the view (force.rs). Again: stop.
-    let force_options = force::Options::parse(m.setting("force_from"), m.setting("force_skip"), m.setting("force_aim"));
+    let force_options = force::Options::parse(
+        m.setting("force_from"),
+        m.setting("force_skip"),
+        m.setting("force_aim"),
+    );
     m.action("force_sweep", Chord::new(Key::Numpad6).ctrl(), move |g| {
         if force::active() {
             for line in force::stop(force_sample) {
@@ -2650,7 +3119,12 @@ fn register(m: &mut Mod) {
         let armed = g.player()?.is_armed()?;
         match force::start(viper_rt::sys::now_us(), armed, &force_options) {
             Ok(what) => {
-                viper::log!("vr force: started: {what}; from '{}', skip {:?}, rounds {:?}", force_options.from, force_options.skip, force_options.rounds);
+                viper::log!(
+                    "vr force: started: {what}; from '{}', skip {:?}, rounds {:?}",
+                    force_options.from,
+                    force_options.skip,
+                    force_options.rounds
+                );
                 g.notify("VR: prueba de forzar en marcha (no toques nada)")
             }
             Err(e) => {
@@ -2666,22 +3140,34 @@ fn register(m: &mut Mod) {
     // The counts so far go to the log first, so each way gets its own numbers.
     // The dot where the bullet will hit: on/off, and its next size.
     m.action("aim_dot", Chord::new(Key::Numpad0).ctrl(), dot_switch);
-    m.action("aim_dot_next", Chord::new(Key::NumpadSubtract).shift(), dot_next);
-    m.action("model_mode", Chord::new(Key::NumpadSubtract).shift().ctrl(), |g| {
-        let next = match pose::model_mode() {
-            pose::MODEL_FEED => pose::MODEL_SKIP,
-            pose::MODEL_SKIP => pose::MODEL_LEAVE,
-            _ => pose::MODEL_FEED,
-        };
-        viper::log!("vr arms: model mode {} from now | until now: {}", model_word(next), pose::describe());
-        pose::reset_model_counts();
-        pose::set_model_mode(next, pose::model_allowed());
-        g.notify(match next {
-            pose::MODEL_FEED => "VR: modelos de la ropa: con el brazo del mod",
-            pose::MODEL_SKIP => "VR: modelos de la ropa: apagados",
-            _ => "VR: modelos de la ropa: como el juego",
-        })
-    });
+    m.action(
+        "aim_dot_next",
+        Chord::new(Key::NumpadSubtract).shift(),
+        dot_next,
+    );
+    m.action(
+        "model_mode",
+        Chord::new(Key::NumpadSubtract).shift().ctrl(),
+        |g| {
+            let next = match pose::model_mode() {
+                pose::MODEL_FEED => pose::MODEL_SKIP,
+                pose::MODEL_SKIP => pose::MODEL_LEAVE,
+                _ => pose::MODEL_FEED,
+            };
+            viper::log!(
+                "vr arms: model mode {} from now | until now: {}",
+                model_word(next),
+                pose::describe()
+            );
+            pose::reset_model_counts();
+            pose::set_model_mode(next, pose::model_allowed());
+            g.notify(match next {
+                pose::MODEL_FEED => "VR: modelos de la ropa: con el brazo del mod",
+                pose::MODEL_SKIP => "VR: modelos de la ropa: apagados",
+                _ => "VR: modelos de la ropa: como el juego",
+            })
+        },
+    );
     // The player's shots from the gun in the hand, or from the camera as the game has them. The
     // counts so far go to the log first.
     m.action("hand_aim", Chord::new(Key::NumpadAdd).shift(), |g| {
@@ -2694,44 +3180,72 @@ fn register(m: &mut Mod) {
             (true, false) => (false, true),
             (false, _) => (true, true),
         };
-        viper::log!("vr aim: hand aim {} from now | until now: {}", if !on { "off" } else if fake { "on" } else { "on with the record left alone" }, pose::describe());
+        viper::log!(
+            "vr aim: hand aim {} from now | until now: {}",
+            if !on {
+                "off"
+            } else if fake {
+                "on"
+            } else {
+                "on with the record left alone"
+            },
+            pose::describe()
+        );
         pose::reset_vector_counts();
         pose::set_hand_aim(on);
         if pose::record_mode() != 0 {
-            pose::set_record_mode(if fake { pose::RECORD_FAKE } else { pose::RECORD_WATCH });
+            pose::set_record_mode(if fake {
+                pose::RECORD_FAKE
+            } else {
+                pose::RECORD_WATCH
+            });
         }
-        g.notify(if !on { "VR: el disparo sale de la camara (juego)" } else if fake { "VR: el disparo sale del arma de la mano" } else { "VR: el disparo sale del arma de la mano (solo si apunta donde el juego)" })
+        g.notify(if !on {
+            "VR: el disparo sale de la camara (juego)"
+        } else if fake {
+            "VR: el disparo sale del arma de la mano"
+        } else {
+            "VR: el disparo sale del arma de la mano (solo si apunta donde el juego)"
+        })
     });
-    m.action("sidestep_test", Chord::new(Key::NumpadMultiply).shift(), |g| {
-        if sidestep::active() {
-            for line in sidestep::stop_test(sidestep_sample) {
-                viper::log!("{line}");
+    m.action(
+        "sidestep_test",
+        Chord::new(Key::NumpadMultiply).shift(),
+        |g| {
+            if sidestep::active() {
+                for line in sidestep::stop_test(sidestep_sample) {
+                    viper::log!("{line}");
+                }
+                return g.notify("VR: prueba de paso lateral parada");
             }
-            return g.notify("VR: prueba de paso lateral parada");
-        }
-        if force::active() || probe::active() {
-            viper::log!("vr sidestep: not started: another test is on");
-            return g.notify("VR: hay otra prueba en marcha");
-        }
-        let armed = g.player()?.is_armed()?;
-        // SAFETY: on the home thread; patches the game's two strafing functions the first time.
-        match unsafe { sidestep::start_test(viper_rt::sys::now_us(), armed) } {
-            Ok(what) => {
-                // With VR on the camera is the mod's and the host may press the aim: said, so
-                // that a log tells under what it was made.
-                viper::log!(
-                    "vr sidestep: started: {what}; VR {}, the mod's own right mouse button {}",
-                    if LIVE.load(Ordering::Acquire) { "on" } else { "off" },
-                    if strafe::mouse() { "on" } else { "off" }
-                );
-                g.notify("VR: prueba de paso lateral en marcha (no toques nada)")
+            if force::active() || probe::active() {
+                viper::log!("vr sidestep: not started: another test is on");
+                return g.notify("VR: hay otra prueba en marcha");
             }
-            Err(e) => {
-                viper::log!("vr sidestep: not started: {e}");
-                g.notify("VR: la prueba de paso lateral no ha podido empezar (mira el log)")
+            let armed = g.player()?.is_armed()?;
+            // SAFETY: on the home thread; patches the game's two strafing functions the first time.
+            match unsafe { sidestep::start_test(viper_rt::sys::now_us(), armed) } {
+                Ok(what) => {
+                    // With VR on the camera is the mod's and the host may press the aim: said, so
+                    // that a log tells under what it was made.
+                    viper::log!(
+                        "vr sidestep: started: {what}; VR {}, the mod's own right mouse button {}",
+                        if LIVE.load(Ordering::Acquire) {
+                            "on"
+                        } else {
+                            "off"
+                        },
+                        if strafe::mouse() { "on" } else { "off" }
+                    );
+                    g.notify("VR: prueba de paso lateral en marcha (no toques nada)")
+                }
+                Err(e) => {
+                    viper::log!("vr sidestep: not started: {e}");
+                    g.notify("VR: la prueba de paso lateral no ha podido empezar (mira el log)")
+                }
             }
-        }
-    });
+        },
+    );
     // Ctrl+Num9 puts the weapon away, or with empty hands draws one again: the one this key put
     // away, else a pistol the player carries, else any other gun (the same tests with and
     // without a weapon).
@@ -2742,9 +3256,15 @@ fn register(m: &mut Mod) {
             LAST.store(w.hash(), Ordering::Relaxed);
             let r = me.holster_weapon();
             viper::log!("vr strafe: weapon put away: {:?}", r);
-            return g.notify(if r.is_ok() { "VR: arma guardada" } else { "VR: no se ha podido guardar el arma" });
+            return g.notify(if r.is_ok() {
+                "VR: arma guardada"
+            } else {
+                "VR: no se ha podido guardar el arma"
+            });
         }
-        let last = Some(LAST.load(Ordering::Relaxed)).filter(|h| *h != 0).map(viper::Weapon::from_hash);
+        let last = Some(LAST.load(Ordering::Relaxed))
+            .filter(|h| *h != 0)
+            .map(viper::Weapon::from_hash);
         let carried = || {
             let all = g.weapons();
             let has = |m: &&viper::WeaponModel| me.has_weapon(m.weapon).unwrap_or(false);
@@ -2753,14 +3273,28 @@ fn register(m: &mut Mod) {
             // hash first.
             Some(TEST_PISTOL)
                 .filter(|w| me.has_weapon(*w).unwrap_or(false))
-                .or_else(|| all.iter().filter(|m| m.group.contains("istol")).find(has).map(|m| m.weapon))
-                .or_else(|| all.iter().filter(|m| !m.group.is_empty() && !m.group.contains("elee")).find(has).map(|m| m.weapon))
+                .or_else(|| {
+                    all.iter()
+                        .filter(|m| m.group.contains("istol"))
+                        .find(has)
+                        .map(|m| m.weapon)
+                })
+                .or_else(|| {
+                    all.iter()
+                        .filter(|m| !m.group.is_empty() && !m.group.contains("elee"))
+                        .find(has)
+                        .map(|m| m.weapon)
+                })
         };
         match last.or_else(carried) {
             Some(w) => {
                 let r = me.select_weapon(w);
                 viper::log!("vr strafe: weapon {:#x} drawn: {:?}", w.hash(), r);
-                g.notify(if r.is_ok() { "VR: arma en la mano" } else { "VR: no se ha podido sacar el arma" })
+                g.notify(if r.is_ok() {
+                    "VR: arma en la mano"
+                } else {
+                    "VR: no se ha podido sacar el arma"
+                })
             }
             None => {
                 viper::log!("vr strafe: no gun to draw");
@@ -2849,7 +3383,9 @@ fn toggle(g: &Game<'_>, shared: &Shared) -> Result<()> {
         let now = g.now_ms();
         let second = {
             let mut st = shared.borrow_mut();
-            let second = st.refused_at.is_some_and(|t| now.saturating_sub(t) <= FORCE_WINDOW_MS);
+            let second = st
+                .refused_at
+                .is_some_and(|t| now.saturating_sub(t) <= FORCE_WINDOW_MS);
             st.refused_at = if second { None } else { Some(now) };
             second
         };
@@ -2881,7 +3417,11 @@ fn toggle(g: &Game<'_>, shared: &Shared) -> Result<()> {
                 // SAFETY: on the home thread; patches the game's model function the first time.
                 viper::log!("vr arms: model detour: {}", unsafe { pose::start_model() });
                 // SAFETY: on the home thread; patches the game's shot function the first time.
-                viper::log!("vr aim: shot detour: {}; muzzle detour: {}", unsafe { pose::start_vector() }, unsafe { pose::start_record() });
+                viper::log!(
+                    "vr aim: shot detour: {}; muzzle detour: {}",
+                    unsafe { pose::start_vector() },
+                    unsafe { pose::start_record() }
+                );
                 start_dot(g);
             }
             Err(e) => viper::log!("vr arms: off: {e}"),
@@ -2891,7 +3431,11 @@ fn toggle(g: &Game<'_>, shared: &Shared) -> Result<()> {
         // SAFETY: on the home thread; patches the strafing functions the method uses, the first
         // time.
         let (how, all) = unsafe { sidestep::start(method) };
-        viper::log!("vr sidestep: {} ({how}), method {}", if all { "ready" } else { "NOT ready" }, method.name());
+        viper::log!(
+            "vr sidestep: {} ({how}), method {}",
+            if all { "ready" } else { "NOT ready" },
+            method.name()
+        );
     }
     let now_us = viper_rt::sys::now_us();
     let Some(headset) = FRAME.with(|f| {
@@ -2924,8 +3468,16 @@ fn toggle(g: &Game<'_>, shared: &Shared) -> Result<()> {
     hide_player(g, shared);
     viper::log!(
         "vr: enabled (rotation written {}; rate report {}; body {})",
-        if cfg.every_call { "on every hook call, any thread" } else { "by the timer only" },
-        if cfg.diag { "every 30 s and when VR goes off" } else { "off" },
+        if cfg.every_call {
+            "on every hook call, any thread"
+        } else {
+            "by the timer only"
+        },
+        if cfg.diag {
+            "every 30 s and when VR goes off"
+        } else {
+            "off"
+        },
         if cfg.hide_body { "hidden" } else { "shown" }
     );
     g.notify(if headset {
@@ -2951,7 +3503,12 @@ fn force_sample() -> Option<force::Sample> {
         return None;
     }
     // SAFETY: `ped` is the local player's ped right now.
-    let (heading, vel) = unsafe { (viper_rt::engine::heading(ped), viper_rt::engine::velocity(ped)) };
+    let (heading, vel) = unsafe {
+        (
+            viper_rt::engine::heading(ped),
+            viper_rt::engine::velocity(ped),
+        )
+    };
     let (speed, to, body) = move_angles(heading, gameplay_rotation().yaw, vel?);
     Some(force::Sample { speed, body, to })
 }
@@ -2964,10 +3521,21 @@ fn sidestep_sample() -> Option<sidestep::Sample> {
         return None;
     }
     // SAFETY: `ped` is the local player's ped right now.
-    let (heading, vel) = unsafe { (viper_rt::engine::heading(ped), viper_rt::engine::velocity(ped)) };
+    let (heading, vel) = unsafe {
+        (
+            viper_rt::engine::heading(ped),
+            viper_rt::engine::velocity(ped),
+        )
+    };
     let view = gameplay_rotation().yaw;
     let (speed, to, body) = move_angles(heading, view, vel?);
-    Some(sidestep::Sample { speed, body, to, heading: heading.to_degrees(), view: view.to_degrees() })
+    Some(sidestep::Sample {
+        speed,
+        body,
+        to,
+        heading: heading.to_degrees(),
+        view: view.to_degrees(),
+    })
 }
 
 /// One line of the movement probe.
@@ -2978,21 +3546,29 @@ fn move_line(g: &Game<'_>) -> String {
         return String::from("vr move: no player ped");
     }
     // SAFETY: on the home thread, `ped` is the local player's ped right now.
-    let (heading, vel) = unsafe { (viper_rt::engine::heading(ped), viper_rt::engine::velocity(ped)) };
+    let (heading, vel) = unsafe {
+        (
+            viper_rt::engine::heading(ped),
+            viper_rt::engine::velocity(ped),
+        )
+    };
     let view = gameplay_rotation().yaw;
     let (speed, to, body) = move_angles(heading, view, vel.unwrap_or(Vec3::new(0.0, 0.0, 0.0)));
     // SAFETY: IS_AIM_CAM_ACTIVE takes no arguments and returns a bool.
     let aim_cam = unsafe { raw::call(&cmd::IS_AIM_CAM_ACTIVE, &Args::new(), 1) }.bool();
     let armed = g.player().ok().and_then(|p| p.is_armed().ok());
     // With the VR on: where the head looks from the stick's view, and the body from the head.
-    let head = FRAME.with(|f| f.view_yaw).flatten().map_or_else(String::new, |v| {
-        alloc::format!(
-            " | head {:.0} deg from the stick's view, body {:.0} deg from the head, held: {}",
-            wrap_angle(v - view).to_degrees(),
-            wrap_angle(heading - v).to_degrees(),
-            ["no", "step", "standing"][HOLD.load(Ordering::Acquire).min(2) as usize]
-        )
-    });
+    let head = FRAME
+        .with(|f| f.view_yaw)
+        .flatten()
+        .map_or_else(String::new, |v| {
+            alloc::format!(
+                " | head {:.0} deg from the stick's view, body {:.0} deg from the head, held: {}",
+                wrap_angle(v - view).to_degrees(),
+                wrap_angle(heading - v).to_degrees(),
+                ["no", "step", "standing"][HOLD.load(Ordering::Acquire).min(2) as usize]
+            )
+        });
     alloc::format!(
         "vr move: speed {:.2} m/s, moving {} from the body, body {:.0} deg from the view | stick lr {:.2} ud {:.2}, aim {:.2}, sprint {:.2} | aim camera {}, armed {}, strafe {}{head}",
         speed,
@@ -3022,25 +3598,55 @@ fn set_lead(g: &Game<'_>, step: f32) -> Result<()> {
             (was, now, runs)
         })
         .ok_or_else(|| busy(g))?;
-    viper::log!("vr: lead {:.2} -> {:.0} frames (fixed) | before: {}", was, now, runs);
+    viper::log!(
+        "vr: lead {:.2} -> {:.0} frames (fixed) | before: {}",
+        was,
+        now,
+        runs
+    );
     g.notify(&alloc::format!("VR: adelanto {now:.0} fotogramas"))
 }
 
 fn test_run(g: &Game<'_>, gait: viper::Gait) -> Result<()> {
     let me = g.player()?;
-    let yaw = FRAME.with(|f| f.view_yaw).flatten().unwrap_or_else(|| gameplay_rotation().yaw);
+    let yaw = FRAME
+        .with(|f| f.view_yaw)
+        .flatten()
+        .unwrap_or_else(|| gameplay_rotation().yaw);
     let from = me.position()?;
     // In a vehicle (a bike too) the ped drives 60 m that way, at 6 m/s (Run) or 10 m/s (Sprint).
     if let Some(v) = me.vehicle()? {
         let to = from + basis(yaw)[1] * 60.0;
-        let speed = if gait == viper::Gait::Sprint { 10.0 } else { 6.0 };
+        let speed = if gait == viper::Gait::Sprint {
+            10.0
+        } else {
+            6.0
+        };
         me.drive_to(&v, to, speed, viper::DrivingStyle::NORMAL, 3.0)?;
-        viper::log!("vr test: drive at {:.0} m/s from ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}, {:.1})", speed, from.x, from.y, from.z, to.x, to.y, to.z);
+        viper::log!(
+            "vr test: drive at {:.0} m/s from ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}, {:.1})",
+            speed,
+            from.x,
+            from.y,
+            from.z,
+            to.x,
+            to.y,
+            to.z
+        );
         return Ok(());
     }
     let to = from + basis(yaw)[1] * 25.0;
     me.go_to(to, gait)?;
-    viper::log!("vr test: {:?} from ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}, {:.1})", gait, from.x, from.y, from.z, to.x, to.y, to.z);
+    viper::log!(
+        "vr test: {:?} from ({:.1}, {:.1}, {:.1}) to ({:.1}, {:.1}, {:.1})",
+        gait,
+        from.x,
+        from.y,
+        from.z,
+        to.x,
+        to.y,
+        to.z
+    );
     Ok(())
 }
 
@@ -3050,7 +3656,15 @@ fn create_camera(g: &Game<'_>, shared: &Shared) -> Result<Camera> {
     let in_vehicle = me.vehicle()?.is_some();
     let offset = cfg.offset_for(in_vehicle);
     let gp = g.gameplay_camera();
-    let cam = g.create_camera(me.position()? + Vec3::new(0.0, 0.0, offset.z), Rotation { pitch: 0.0, roll: 0.0, yaw: gp.rotation.yaw }, cfg.fov)?;
+    let cam = g.create_camera(
+        me.position()? + Vec3::new(0.0, 0.0, offset.z),
+        Rotation {
+            pitch: 0.0,
+            roll: 0.0,
+            yaw: gp.rotation.yaw,
+        },
+        cfg.fov,
+    )?;
     let _ = cam.set_clip(cfg.near_clip, g.rendered_clip().1.max(MIN_FAR_CLIP));
     if let Err(e) = cam.attach_to(&me.entity(), offset) {
         cam.destroy();
@@ -3122,7 +3736,12 @@ fn deactivate(g: &Game<'_>, shared: &Shared, unloading: bool) {
     }) {
         Some((line, lost, goals, arms)) => {
             if arms && was_on {
-                viper::log!("vr arms: goals given L {} R {} | {}", goals[0], goals[1], pose::describe());
+                viper::log!(
+                    "vr arms: goals given L {} R {} | {}",
+                    goals[0],
+                    goals[1],
+                    pose::describe()
+                );
             }
             if was_on {
                 viper::log!("vr strafe: {}", strafe::describe());
@@ -3155,7 +3774,9 @@ fn deactivate(g: &Game<'_>, shared: &Shared, unloading: bool) {
             // command's DOES_CAM_EXIST check and the command itself: switch script cameras off and
             // show the body now, but leave the camera in place rather than destroy it under that
             // call (one camera, not shown, stays in the game).
-            viper::log!("vr: unloading while a hook call holds the camera; view switched off, camera left");
+            viper::log!(
+                "vr: unloading while a hook call holds the camera; view switched off, camera left"
+            );
             keep_cam = true;
         }
     }
@@ -3232,7 +3853,9 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
         show_player(g, shared);
         return Ok(Flow::Continue);
     }
-    let Ok(me) = g.player() else { return Ok(Flow::Continue) };
+    let Ok(me) = g.player() else {
+        return Ok(Flow::Continue);
+    };
     if me.death_state().is_ok_and(|d| d.is_dead()) {
         deactivate(g, shared, false);
         return Ok(Flow::Stop);
@@ -3303,7 +3926,9 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
         let shown_at = game_timer();
         let mut st = shared.borrow_mut();
         if st.seen_on_screen {
-            viper::log!("vr: script cameras were switched off; the VR camera takes the screen back");
+            viper::log!(
+                "vr: script cameras were switched off; the VR camera takes the screen back"
+            );
         }
         st.seen_on_screen = false;
         st.rendered_at = shown_at;
@@ -3324,7 +3949,10 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
         // switched script cameras off), and the next run's lagged "not rendering" would then show
         // the body inside the head.
         st.seen_on_screen |= rendering && settled;
-        (!rendering && (st.seen_on_screen || (st.ever_seen && settled)), first_seen)
+        (
+            !rendering && (st.seen_on_screen || (st.ever_seen && settled)),
+            first_seen,
+        )
     };
     if first_seen {
         viper::log!("vr: the game reports the VR camera on screen");
@@ -3362,7 +3990,12 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
             f.publish(cam, cfg.fov);
         }
         let (report, events) = f.on_timer(now_us, thread, gp);
-        (report, events, f.note.take().or_else(|| f.arm_note.take()), f.view_yaw)
+        (
+            report,
+            events,
+            f.note.take().or_else(|| f.arm_note.take()),
+            f.view_yaw,
+        )
     }) else {
         return Ok(Flow::Continue);
     };
@@ -3374,9 +4007,20 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
         if let (Some(view), Ok(body)) = (view_yaw, me.heading()) {
             let speed = me.entity().speed().unwrap_or(f32::INFINITY);
             let mut st = shared.borrow_mut();
-            let dt = if st.turn_us == 0 { 0.0 } else { (now_us.saturating_sub(st.turn_us) as f32 / 1_000_000.0).min(0.1) };
+            let dt = if st.turn_us == 0 {
+                0.0
+            } else {
+                (now_us.saturating_sub(st.turn_us) as f32 / 1_000_000.0).min(0.1)
+            };
             st.turn_us = now_us;
-            let (turning, step) = body_turn(st.turning, view - body, speed, dt, cfg.turn_angle.to_radians(), cfg.turn_speed.to_radians());
+            let (turning, step) = body_turn(
+                st.turning,
+                view - body,
+                speed,
+                dt,
+                cfg.turn_angle.to_radians(),
+                cfg.turn_speed.to_radians(),
+            );
             if turning && !st.turning {
                 st.turns += 1;
                 if st.turns == 1 {
@@ -3411,11 +4055,35 @@ mod tests {
     #[test]
     fn dot_screen_places() {
         // The axes are the ones the rotation is read back from.
-        for r in [Rotation { pitch: 0.3, roll: -0.4, yaw: 1.1 }, Rotation { pitch: -0.7, roll: 0.9, yaw: -2.5 }] {
+        for r in [
+            Rotation {
+                pitch: 0.3,
+                roll: -0.4,
+                yaw: 1.1,
+            },
+            Rotation {
+                pitch: -0.7,
+                roll: 0.9,
+                yaw: -2.5,
+            },
+        ] {
             let back = rotation_of(dot_axes(r));
-            assert!((back.pitch - r.pitch).abs() < 1e-4 && (back.roll - r.roll).abs() < 1e-4 && (back.yaw - r.yaw).abs() < 1e-4, "{back:?}");
+            assert!(
+                (back.pitch - r.pitch).abs() < 1e-4
+                    && (back.roll - r.roll).abs() < 1e-4
+                    && (back.yaw - r.yaw).abs() < 1e-4,
+                "{back:?}"
+            );
         }
-        let mut view = viper::CameraView { position: Vec3::new(10.0, 20.0, 5.0), rotation: Rotation { pitch: 0.2, roll: 0.3, yaw: 0.7 }, fov: 60.0 };
+        let mut view = viper::CameraView {
+            position: Vec3::new(10.0, 20.0, 5.0),
+            rotation: Rotation {
+                pitch: 0.2,
+                roll: 0.3,
+                yaw: 0.7,
+            },
+            fov: 60.0,
+        };
         let fwd = dot_axes(view.rotation)[1];
         let (x, y) = dot_screen(&view, view.position + fwd * 30.0).unwrap();
         assert!((x - 960.0).abs() < 0.01 && (y - 540.0).abs() < 0.01);
@@ -3424,9 +4092,15 @@ mod tests {
         view.rotation = Rotation::default();
         let half = 10.0 * libm::tanf(30f32.to_radians()) * 0.5;
         let (x, y) = dot_screen(&view, view.position + Vec3::new(0.0, 10.0, half)).unwrap();
-        assert!((x - 960.0).abs() < 0.01 && (y - 270.0).abs() < 0.01, "{x} {y}");
+        assert!(
+            (x - 960.0).abs() < 0.01 && (y - 270.0).abs() < 0.01,
+            "{x} {y}"
+        );
         let (x, y) = dot_screen(&view, view.position + Vec3::new(half, 10.0, 0.0)).unwrap();
-        assert!((x - 1230.0).abs() < 0.01 && (y - 540.0).abs() < 0.01, "{x} {y}");
+        assert!(
+            (x - 1230.0).abs() < 0.01 && (y - 540.0).abs() < 0.01,
+            "{x} {y}"
+        );
         assert!(dot_screen(&view, view.position + Vec3::new(0.0, 10.0, half * 2.1)).is_none());
         // The head tilted right side down: what is above goes to the left of the picture.
         view.rotation.roll = core::f32::consts::FRAC_PI_2;
@@ -3471,14 +4145,23 @@ mod tests {
         let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1.0e-4);
         // A controller held level (the grip's axes are the headset's): fingers along -Y, thumb -Z.
         let (a, t) = grip_directions([0.0, 0.0, 0.0, 1.0], true, [0.0; 3]).unwrap();
-        assert!(near(a, [0.0, -1.0, 0.0]) && near(t, [0.0, 0.0, -1.0]), "{a:?} {t:?}");
+        assert!(
+            near(a, [0.0, -1.0, 0.0]) && near(t, [0.0, 0.0, -1.0]),
+            "{a:?} {t:?}"
+        );
         // Turned a quarter around X (as a controller held upright is): fingers ahead (-Z), thumb up (+Y).
         let h = core::f32::consts::FRAC_1_SQRT_2;
         let (a, t) = grip_directions([h, 0.0, 0.0, h], true, [0.0; 3]).unwrap();
-        assert!(near(a, [0.0, 0.0, -1.0]) && near(t, [0.0, 1.0, 0.0]), "{a:?} {t:?}");
+        assert!(
+            near(a, [0.0, 0.0, -1.0]) && near(t, [0.0, 1.0, 0.0]),
+            "{a:?} {t:?}"
+        );
         // Bent 90 degrees towards the back of the hand (a right hand's back is +X here).
         let (a, t) = grip_directions([0.0, 0.0, 0.0, 1.0], true, [0.0, 0.0, 90.0]).unwrap();
-        assert!(near(a, [1.0, 0.0, 0.0]) && near(t, [0.0, 0.0, -1.0]), "{a:?} {t:?}");
+        assert!(
+            near(a, [1.0, 0.0, 0.0]) && near(t, [0.0, 0.0, -1.0]),
+            "{a:?} {t:?}"
+        );
         // A left hand's back is the other way.
         let (a, _) = grip_directions([0.0, 0.0, 0.0, 1.0], false, [0.0, 0.0, 90.0]).unwrap();
         assert!(near(a, [-1.0, 0.0, 0.0]), "{a:?}");
@@ -3489,7 +4172,10 @@ mod tests {
         assert!(near(a, [0.0, 0.0, -1.0]), "{a:?}");
         // Rolled 90 degrees: the thumb towards the back of the hand.
         let (a, t) = grip_directions([0.0, 0.0, 0.0, 1.0], true, [90.0, 0.0, 0.0]).unwrap();
-        assert!(near(a, [0.0, -1.0, 0.0]) && near(t, [1.0, 0.0, 0.0]), "{a:?} {t:?}");
+        assert!(
+            near(a, [0.0, -1.0, 0.0]) && near(t, [1.0, 0.0, 0.0]),
+            "{a:?} {t:?}"
+        );
         let (_, t) = grip_directions([0.0, 0.0, 0.0, 1.0], false, [90.0, 0.0, 0.0]).unwrap();
         assert!(near(t, [-1.0, 0.0, 0.0]), "{t:?}");
     }
@@ -3512,19 +4198,43 @@ mod tests {
         // It just stopped: held where it faces; a head a little to a side changes nothing.
         assert_eq!(stand_direction(None, false, 1.0, 1.3, turn), (1.0, false));
         // After a step to a side: held where the step left it, while the body is near the head.
-        assert_eq!(stand_direction(Some(0.5), false, 0.9, 0.6, turn), (0.5, false));
+        assert_eq!(
+            stand_direction(Some(0.5), false, 0.9, 0.6, turn),
+            (0.5, false)
+        );
         // The body itself far from the head (the game turned it away): it comes round.
-        assert_eq!(stand_direction(Some(0.5), false, 2.0, 0.6, turn), (0.6, true));
+        assert_eq!(
+            stand_direction(Some(0.5), false, 2.0, 0.6, turn),
+            (0.6, true)
+        );
         // The head far to a side: held to the head, coming round until the body is there.
-        assert_eq!(stand_direction(Some(0.5), false, 0.5, 1.5, turn), (1.5, true));
-        assert_eq!(stand_direction(Some(1.5), true, 1.0, 1.6, turn), (1.6, true));
-        assert_eq!(stand_direction(Some(1.6), true, 1.58, 1.6, turn), (1.6, false));
+        assert_eq!(
+            stand_direction(Some(0.5), false, 0.5, 1.5, turn),
+            (1.5, true)
+        );
+        assert_eq!(
+            stand_direction(Some(1.5), true, 1.0, 1.6, turn),
+            (1.6, true)
+        );
+        assert_eq!(
+            stand_direction(Some(1.6), true, 1.58, 1.6, turn),
+            (1.6, false)
+        );
         // Across the back the short way round counts: 3.0 and -3.0 are 0.28 apart.
-        assert_eq!(stand_direction(Some(3.0), false, 3.0, -3.0, turn), (3.0, false));
+        assert_eq!(
+            stand_direction(Some(3.0), false, 3.0, -3.0, turn),
+            (3.0, false)
+        );
         // `turn_body` off: never comes round.
-        assert_eq!(stand_direction(Some(0.5), false, 0.5, 3.0, None), (0.5, false));
+        assert_eq!(
+            stand_direction(Some(0.5), false, 0.5, 3.0, None),
+            (0.5, false)
+        );
         // A head that cannot be read: stays.
-        assert_eq!(stand_direction(Some(0.5), true, 0.5, f32::NAN, turn), (0.5, false));
+        assert_eq!(
+            stand_direction(Some(0.5), true, 0.5, f32::NAN, turn),
+            (0.5, false)
+        );
     }
 
     #[test]
@@ -3552,7 +4262,10 @@ mod tests {
             // 0.3 m ahead, 0.2 m to the right, 0.25 m down, from the headset (OpenXR: -z ahead).
             let from_head = headset_to_world([0.2, -0.25, -0.3], yaw, 0.0, 0.0);
             let g = hand_goal(eyes, from_head, basis(yaw)).unwrap();
-            assert!(close(g.x, 0.2) && close(g.y, 0.4) && close(g.z, 0.41), "{yaw}: {g:?}");
+            assert!(
+                close(g.x, 0.2) && close(g.y, 0.4) && close(g.z, 0.41),
+                "{yaw}: {g:?}"
+            );
         }
         // Looking to the left of the body, the hand goes with the view.
         let from_head = headset_to_world([0.0, 0.0, -0.3], core::f32::consts::FRAC_PI_2, 0.0, 0.0);
@@ -3607,41 +4320,74 @@ mod tests {
 
     #[test]
     fn rate_counts_gaps_and_turns() {
-        let rot = |yaw: f32| Rotation { pitch: 0.0, roll: 0.0, yaw };
+        let rot = |yaw: f32| Rotation {
+            pitch: 0.0,
+            roll: 0.0,
+            yaw,
+        };
         let mut r = Rate::new();
         r.note(1_000_000, Some(rot(0.0)));
         r.note(1_033_000, Some(rot(0.0)));
         r.note(1_100_000, Some(rot(0.5)));
-        assert_eq!((r.n, r.gaps, r.min_us, r.max_us, r.sum_us), (3, 2, 33_000, 67_000, 100_000));
+        assert_eq!(
+            (r.n, r.gaps, r.min_us, r.max_us, r.sum_us),
+            (3, 2, 33_000, 67_000, 100_000)
+        );
         assert_eq!((r.gp_seen, r.gp_changed), (2, 1));
         let next = r.carry();
-        assert_eq!((next.n, next.last_us, next.min_us), (0, 1_100_000, u64::MAX));
-        assert!(r.describe(1.0).starts_with("3.0/s n=3 gap_us min/avg/max=33000/50000/67000 gp_changed=1/2"), "{}", r.describe(1.0));
+        assert_eq!(
+            (next.n, next.last_us, next.min_us),
+            (0, 1_100_000, u64::MAX)
+        );
+        assert!(
+            r.describe(1.0)
+                .starts_with("3.0/s n=3 gap_us min/avg/max=33000/50000/67000 gp_changed=1/2"),
+            "{}",
+            r.describe(1.0)
+        );
     }
 
     #[test]
     fn report_every_window() {
-        let rot = |yaw: f32| Rotation { pitch: 0.0, roll: 0.0, yaw };
+        let rot = |yaw: f32| Rotation {
+            pitch: 0.0,
+            roll: 0.0,
+            yaw,
+        };
         let mut f = Frame::new();
         f.start(10_000_000);
         // 30 s of calls, one every 33 333 us.
         for i in 0..900u64 {
-            f.diag.calls.note(10_000_000 + i * 33_333, Some(rot(i as f32 * 0.01)));
+            f.diag
+                .calls
+                .note(10_000_000 + i * 33_333, Some(rot(i as f32 * 0.01)));
         }
         f.diag.timer.note(10_100_000, Some(rot(0.0)));
         f.diag.timer.note(10_700_000, Some(rot(1.0)));
         assert!(f.report(39_999_999, false).is_none());
         let line = f.report(40_000_000, false).unwrap();
         assert!(line.starts_with("vr diag 30.0s rotation_by=every_call | calls 30.0/s n=900 gap_us min/avg/max=33333/33333/33333 gp_changed=899/899"), "{line}");
-        assert!(line.contains("| timer 0.1/s n=2 gap_us min/avg/max=600000/600000/600000 gp_changed=1/1"), "{line}");
+        assert!(
+            line.contains(
+                "| timer 0.1/s n=2 gap_us min/avg/max=600000/600000/600000 gp_changed=1/1"
+            ),
+            "{line}"
+        );
         // A new window: counts start over, the last samples stay.
-        assert_eq!((f.diag.calls.n, f.diag.since_us, f.diag.calls.last_us), (0, 40_000_000, 10_000_000 + 899 * 33_333));
+        assert_eq!(
+            (f.diag.calls.n, f.diag.since_us, f.diag.calls.last_us),
+            (0, 40_000_000, 10_000_000 + 899 * 33_333)
+        );
         std::println!("{line}");
     }
 
     #[test]
     fn last_report_when_vr_goes_off() {
-        let rot = |yaw: f32| Rotation { pitch: 0.0, roll: 0.0, yaw };
+        let rot = |yaw: f32| Rotation {
+            pitch: 0.0,
+            roll: 0.0,
+            yaw,
+        };
         let mut f = Frame::new();
         f.start(10_000_000);
         for i in 0..60u64 {
@@ -3650,7 +4396,10 @@ mod tests {
         // Too short a window: nothing.
         assert!(f.report(10_999_999, true).is_none());
         let line = f.report(12_000_000, true).unwrap();
-        assert!(line.starts_with("vr diag 2.0s (vr off) rotation_by=every_call | calls 30.0/s n=60"), "{line}");
+        assert!(
+            line.starts_with("vr diag 2.0s (vr off) rotation_by=every_call | calls 30.0/s n=60"),
+            "{line}"
+        );
         // Off in the settings: never.
         let mut g = Frame::new();
         g.config.diag = false;

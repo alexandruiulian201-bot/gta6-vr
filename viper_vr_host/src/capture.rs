@@ -119,8 +119,16 @@ static CAPTURE: Mutex<Option<Capture>> = Mutex::new(None);
 /// Darner made a swap chain on `queue`: from now on its presents are the game's pictures.
 pub(crate) fn swap_chain_made(chain: IDXGISwapChain1, queue: ID3D12CommandQueue) {
     // SAFETY: plain calls on live objects.
-    let size = unsafe { chain.GetDesc1().ok().map(|desc| (desc.Width, desc.Height, desc.Format.0, desc.BufferCount)) };
-    log!("swap chain made: {size:?} (width, height, format, buffers) at {:#x}", chain.as_raw() as usize);
+    let size = unsafe {
+        chain
+            .GetDesc1()
+            .ok()
+            .map(|desc| (desc.Width, desc.Height, desc.Format.0, desc.BufferCount))
+    };
+    log!(
+        "swap chain made: {size:?} (width, height, format, buffers) at {:#x}",
+        chain.as_raw() as usize
+    );
     shm::create();
 
     // The headset thread works on the game's device: it learns of it (or of a new one) here.
@@ -133,7 +141,11 @@ pub(crate) fn swap_chain_made(chain: IDXGISwapChain1, queue: ID3D12CommandQueue)
     };
     {
         let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-        if !shared.device.as_ref().is_some_and(|d| d.as_raw() == device.as_raw()) {
+        if !shared
+            .device
+            .as_ref()
+            .is_some_and(|d| d.as_raw() == device.as_raw())
+        {
             shared.device = Some(device);
             shared.epoch += 1;
         }
@@ -167,7 +179,11 @@ pub(crate) fn swap_chain_made(chain: IDXGISwapChain1, queue: ID3D12CommandQueue)
     crate::xr::start();
 }
 
-fn transition(resource: &ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D3D12_RESOURCE_STATES) -> D3D12_RESOURCE_BARRIER {
+fn transition(
+    resource: &ID3D12Resource,
+    before: D3D12_RESOURCE_STATES,
+    after: D3D12_RESOURCE_STATES,
+) -> D3D12_RESOURCE_BARRIER {
     D3D12_RESOURCE_BARRIER {
         Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
         Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
@@ -192,9 +208,12 @@ impl Gpu {
         let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?;
         let mut allocators = Vec::new();
         for _ in 0..ALLOCATORS {
-            allocators.push(device.CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT)?);
+            allocators.push(device.CreateCommandAllocator::<ID3D12CommandAllocator>(
+                D3D12_COMMAND_LIST_TYPE_DIRECT,
+            )?);
         }
-        let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None)?;
+        let list: ID3D12GraphicsCommandList =
+            device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None)?;
         list.Close()?;
         Ok(Gpu {
             device,
@@ -218,7 +237,8 @@ impl Gpu {
             return Ok(());
         }
         if !self.ring.is_empty() {
-            self.graveyard.push((self.next_fence, std::mem::take(&mut self.ring)));
+            self.graveyard
+                .push((self.next_fence, std::mem::take(&mut self.ring)));
         }
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
@@ -232,7 +252,10 @@ impl Gpu {
             DepthOrArraySize: 1,
             MipLevels: 1,
             Format: back.Format,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
             Flags: D3D12_RESOURCE_FLAG_NONE,
         };
@@ -252,14 +275,22 @@ impl Gpu {
         self.ring = ring;
         self.ring_desc = want;
         self.next_slot = 0;
-        log!("copies: {} textures of {}x{} format {}", SLOTS, back.Width, back.Height, back.Format.0);
+        log!(
+            "copies: {} textures of {}x{} format {}",
+            SLOTS,
+            back.Width,
+            back.Height,
+            back.Format.0
+        );
         Ok(())
     }
 }
 
 /// Called before every `Present` of any swap chain (`chain`: the one presenting).
 pub(crate) unsafe fn on_present(chain: *mut std::ffi::c_void) {
-    let Ok(mut guard) = CAPTURE.try_lock() else { return };
+    let Ok(mut guard) = CAPTURE.try_lock() else {
+        return;
+    };
     let Some(cap) = guard.as_mut() else { return };
     if cap.chain != chain as usize {
         return;
@@ -277,7 +308,9 @@ pub(crate) unsafe fn on_present(chain: *mut std::ffi::c_void) {
         }
         cap.last_calls = state.calls;
     }
-    let fresh = cap.last_calls_change.is_some_and(|t| now.duration_since(t).as_millis() < GAME_STALE_MS);
+    let fresh = cap
+        .last_calls_change
+        .is_some_and(|t| now.duration_since(t).as_millis() < GAME_STALE_MS);
     let sample = Sample {
         driven: fresh && state.flags & shm::GAME_HEAD_DRIVEN != 0,
         seq: state.applied_seq,
@@ -300,7 +333,11 @@ pub(crate) unsafe fn on_present(chain: *mut std::ffi::c_void) {
     }
 }
 
-unsafe fn copy_frame(cap: &mut Capture, chain: *mut std::ffi::c_void, then: Sample) -> windows::core::Result<()> {
+unsafe fn copy_frame(
+    cap: &mut Capture,
+    chain: *mut std::ffi::c_void,
+    then: Sample,
+) -> windows::core::Result<()> {
     if cap.gpu.is_none() {
         let gpu = Gpu::new(&cap.queue)?;
         // The headset thread waits for this fence before it reads a picture.
@@ -311,9 +348,13 @@ unsafe fn copy_frame(cap: &mut Capture, chain: *mut std::ffi::c_void, then: Samp
         drop(shared);
         cap.gpu = Some(gpu);
     }
-    let Some(gpu) = cap.gpu.as_mut() else { return Ok(()) };
+    let Some(gpu) = cap.gpu.as_mut() else {
+        return Ok(());
+    };
 
-    let Some(unknown) = windows::core::IUnknown::from_raw_borrowed(&chain) else { return Ok(()) };
+    let Some(unknown) = windows::core::IUnknown::from_raw_borrowed(&chain) else {
+        return Ok(());
+    };
     let chain3: IDXGISwapChain3 = unknown.cast()?;
     let back: ID3D12Resource = chain3.GetBuffer(chain3.GetCurrentBackBufferIndex())?;
     let desc = back.GetDesc();
@@ -363,13 +404,29 @@ unsafe fn copy_frame(cap: &mut Capture, chain: *mut std::ffi::c_void, then: Samp
     gpu.list.Reset(allocator, None)?;
     let tex = &gpu.ring[slot];
     gpu.list.ResourceBarrier(&[
-        transition(&back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
-        transition(tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST),
+        transition(
+            &back,
+            D3D12_RESOURCE_STATE_PRESENT,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+        ),
+        transition(
+            tex,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        ),
     ]);
     gpu.list.CopyResource(tex, &back);
     gpu.list.ResourceBarrier(&[
-        transition(&back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT),
-        transition(tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
+        transition(
+            &back,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            D3D12_RESOURCE_STATE_PRESENT,
+        ),
+        transition(
+            tex,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        ),
     ]);
     gpu.list.Close()?;
     let list: ID3D12CommandList = gpu.list.cast()?;
@@ -399,7 +456,12 @@ unsafe fn copy_frame(cap: &mut Capture, chain: *mut std::ffi::c_void, then: Samp
     COPIES.fetch_add(1, Ordering::Relaxed);
     if !cap.logged_first {
         cap.logged_first = true;
-        log!("copies: the first picture went to the headset thread ({}x{}, format {})", desc.Width, desc.Height, desc.Format.0);
+        log!(
+            "copies: the first picture went to the headset thread ({}x{}, format {})",
+            desc.Width,
+            desc.Height,
+            desc.Format.0
+        );
     }
     Ok(())
 }

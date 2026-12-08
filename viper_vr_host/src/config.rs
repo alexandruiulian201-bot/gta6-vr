@@ -113,7 +113,11 @@ fn parse_bool(v: &str) -> Option<bool> {
 }
 
 fn parse_f32(v: &str, min: f32, max: f32) -> Option<f32> {
-    v.replace(',', ".").parse::<f32>().ok().filter(|x| x.is_finite()).map(|x| x.clamp(min, max))
+    v.replace(',', ".")
+        .parse::<f32>()
+        .ok()
+        .filter(|x| x.is_finite())
+        .map(|x| x.clamp(min, max))
 }
 
 pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
@@ -131,7 +135,13 @@ pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
         };
         let k = k.trim().to_ascii_lowercase();
         // A trailing comment, then quotes.
-        let v = v.split('#').next().unwrap_or("").trim().trim_matches('"').trim();
+        let v = v
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches('"')
+            .trim();
         let ok = match k.as_str() {
             "enabled" => parse_bool(v).map(|x| c.enabled = x).is_some(),
             "mode" => match v.to_ascii_lowercase().as_str() {
@@ -149,13 +159,21 @@ pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
                 }
                 _ => false,
             },
-            "delay_frames" => v.parse::<u32>().ok().map(|x| c.delay_frames = x.min(MAX_DELAY)).is_some(),
+            "delay_frames" => v
+                .parse::<u32>()
+                .ok()
+                .map(|x| c.delay_frames = x.min(MAX_DELAY))
+                .is_some(),
             "fov_v_deg" => parse_f32(v, 0.0, 120.0).map(|x| c.fov_v_deg = x).is_some(),
             "fov_margin" => parse_f32(v, 0.8, 1.5).map(|x| c.fov_margin = x).is_some(),
             "image_scale" => parse_f32(v, 0.5, 2.0).map(|x| c.image_scale = x).is_some(),
             "fov_horizontal" => parse_bool(v).map(|x| c.fov_horizontal = x).is_some(),
-            "screen_distance" => parse_f32(v, 0.5, 10.0).map(|x| c.screen_distance = x).is_some(),
-            "screen_width" => parse_f32(v, 0.5, 20.0).map(|x| c.screen_width = x).is_some(),
+            "screen_distance" => parse_f32(v, 0.5, 10.0)
+                .map(|x| c.screen_distance = x)
+                .is_some(),
+            "screen_width" => parse_f32(v, 0.5, 20.0)
+                .map(|x| c.screen_width = x)
+                .is_some(),
             "predict_ms" => parse_f32(v, 0.0, 200.0).map(|x| c.predict_ms = x).is_some(),
             "stats" => parse_bool(v).map(|x| c.stats = x).is_some(),
             "hotkeys" => parse_bool(v).map(|x| c.hotkeys = x).is_some(),
@@ -170,7 +188,10 @@ pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
             },
             "runtime_json" => {
                 // A Windows path: taken whole (a `#` in it is not a comment).
-                runtime = line.split_once('=').map(|(_, v)| v.trim().trim_matches('"').trim().to_string()).unwrap_or_default();
+                runtime = line
+                    .split_once('=')
+                    .map(|(_, v)| v.trim().trim_matches('"').trim().to_string())
+                    .unwrap_or_default();
                 true
             }
             _ => false,

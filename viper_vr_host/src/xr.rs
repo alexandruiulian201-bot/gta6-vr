@@ -24,7 +24,9 @@ use xr::Handle as _;
 use windows::core::{s, w, Interface, HSTRING};
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Fence};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH,
+};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -53,13 +55,15 @@ pub(crate) fn start() {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("viper_vr_host headset".into()).spawn(|| {
-        crate::guarded("the headset thread", run);
-        capture::WANT_FRAMES.store(false, Ordering::SeqCst);
-        shm::unpublish_pose();
-        release_shared_reads();
-        log!("headset: the thread has ended");
-    });
+    let spawned = std::thread::Builder::new()
+        .name("viper_vr_host headset".into())
+        .spawn(|| {
+            crate::guarded("the headset thread", run);
+            capture::WANT_FRAMES.store(false, Ordering::SeqCst);
+            shm::unpublish_pose();
+            release_shared_reads();
+            log!("headset: the thread has ended");
+        });
     if let Err(e) = spawned {
         log!("headset: the thread could not be started: {e}");
     }
@@ -148,7 +152,11 @@ fn check(what: &str, r: xr::Result) -> Result<xr::Result, String> {
 }
 
 fn c_name(chars: &[c_char]) -> String {
-    let bytes: Vec<u8> = chars.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    let bytes: Vec<u8> = chars
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -203,14 +211,36 @@ struct Runtime {
 
 impl Runtime {
     unsafe fn open(manifest_path: &Path) -> Result<Runtime, String> {
-        let text = std::fs::read_to_string(manifest_path).map_err(|e| format!("the runtime manifest {} cannot be read: {e}", manifest_path.display()))?;
-        let Some(library) = manifest::library_of(manifest_path, &text).filter(|l| l.is_absolute()) else {
-            return Err(format!("the runtime manifest {} names no library", manifest_path.display()));
+        let text = std::fs::read_to_string(manifest_path).map_err(|e| {
+            format!(
+                "the runtime manifest {} cannot be read: {e}",
+                manifest_path.display()
+            )
+        })?;
+        let Some(library) = manifest::library_of(manifest_path, &text).filter(|l| l.is_absolute())
+        else {
+            return Err(format!(
+                "the runtime manifest {} names no library",
+                manifest_path.display()
+            ));
         };
-        let module = LoadLibraryExW(&HSTRING::from(library.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH)
-            .map_err(|e| format!("the runtime library {} did not load: {e}", library.display()))?;
-        let Some(negotiate) = GetProcAddress(module, s!("xrNegotiateLoaderRuntimeInterface")) else {
-            return Err(format!("{} is not an OpenXR runtime (no xrNegotiateLoaderRuntimeInterface)", library.display()));
+        let module = LoadLibraryExW(
+            &HSTRING::from(library.as_os_str()),
+            None,
+            LOAD_WITH_ALTERED_SEARCH_PATH,
+        )
+        .map_err(|e| {
+            format!(
+                "the runtime library {} did not load: {e}",
+                library.display()
+            )
+        })?;
+        let Some(negotiate) = GetProcAddress(module, s!("xrNegotiateLoaderRuntimeInterface"))
+        else {
+            return Err(format!(
+                "{} is not an OpenXR runtime (no xrNegotiateLoaderRuntimeInterface)",
+                library.display()
+            ));
         };
         let negotiate: pfn::NegotiateLoaderRuntimeInterface = std::mem::transmute(negotiate);
         let info = xr::NegotiateLoaderInfo {
@@ -230,7 +260,10 @@ impl Runtime {
             runtime_api_version: xr::Version::new(0, 0, 0),
             get_instance_proc_addr: None,
         };
-        check("xrNegotiateLoaderRuntimeInterface", negotiate(&info, &mut request))?;
+        check(
+            "xrNegotiateLoaderRuntimeInterface",
+            negotiate(&info, &mut request),
+        )?;
         let Some(gipa) = request.get_instance_proc_addr else {
             return Err("the runtime gave no xrGetInstanceProcAddr".into());
         };
@@ -238,15 +271,23 @@ impl Runtime {
         let global = |name: &'static [u8]| -> Result<pfn::VoidFunction, String> {
             let mut f: Option<pfn::VoidFunction> = None;
             let r = gipa(xr::Instance::NULL, name.as_ptr().cast(), &mut f);
-            f.filter(|_| r == xr::Result::SUCCESS)
-                .ok_or_else(|| format!("the runtime has no {} ({r:?})", String::from_utf8_lossy(&name[..name.len() - 1])))
+            f.filter(|_| r == xr::Result::SUCCESS).ok_or_else(|| {
+                format!(
+                    "the runtime has no {} ({r:?})",
+                    String::from_utf8_lossy(&name[..name.len() - 1])
+                )
+            })
         };
-        let enumerate: pfn::EnumerateInstanceExtensionProperties = std::mem::transmute(global(b"xrEnumerateInstanceExtensionProperties\0")?);
+        let enumerate: pfn::EnumerateInstanceExtensionProperties =
+            std::mem::transmute(global(b"xrEnumerateInstanceExtensionProperties\0")?);
         let create: pfn::CreateInstance = std::mem::transmute(global(b"xrCreateInstance\0")?);
 
         // Direct3D 12 is the one thing needed of it.
         let mut count = 0u32;
-        check("xrEnumerateInstanceExtensionProperties", enumerate(std::ptr::null(), 0, &mut count, std::ptr::null_mut()))?;
+        check(
+            "xrEnumerateInstanceExtensionProperties",
+            enumerate(std::ptr::null(), 0, &mut count, std::ptr::null_mut()),
+        )?;
         let mut extensions = vec![
             xr::ExtensionProperties {
                 ty: xr::StructureType::EXTENSION_PROPERTIES,
@@ -256,10 +297,20 @@ impl Runtime {
             };
             count as usize
         ];
-        check("xrEnumerateInstanceExtensionProperties", enumerate(std::ptr::null(), count, &mut count, extensions.as_mut_ptr()))?;
+        check(
+            "xrEnumerateInstanceExtensionProperties",
+            enumerate(std::ptr::null(), count, &mut count, extensions.as_mut_ptr()),
+        )?;
         let d3d12 = "XR_KHR_D3D12_enable";
-        if !extensions.iter().take(count as usize).any(|e| c_name(&e.extension_name) == d3d12) {
-            return Err(format!("the runtime of {} cannot work with Direct3D 12 (no {d3d12})", manifest_path.display()));
+        if !extensions
+            .iter()
+            .take(count as usize)
+            .any(|e| c_name(&e.extension_name) == d3d12)
+        {
+            return Err(format!(
+                "the runtime of {} cannot work with Direct3D 12 (no {d3d12})",
+                manifest_path.display()
+            ));
         }
 
         let names = [xr::KHR_D3D12_ENABLE_EXTENSION_NAME.as_ptr() as *const c_char];
@@ -301,7 +352,13 @@ impl Runtime {
         };
         let name = if (api.get_instance_properties)(instance, &mut props).into_raw() >= 0 {
             let v = props.runtime_version;
-            format!("{} {}.{}.{}", c_name(&props.runtime_name), v.major(), v.minor(), v.patch())
+            format!(
+                "{} {}.{}.{}",
+                c_name(&props.runtime_name),
+                v.major(),
+                v.minor(),
+                v.patch()
+            )
         } else {
             "?".into()
         };
@@ -525,8 +582,17 @@ struct Session<'a> {
 }
 
 const IDENTITY: xr::Posef = xr::Posef {
-    orientation: xr::Quaternionf { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
-    position: xr::Vector3f { x: 0.0, y: 0.0, z: 0.0 },
+    orientation: xr::Quaternionf {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        w: 1.0,
+    },
+    position: xr::Vector3f {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    },
 };
 
 fn to_xr(p: Pose) -> xr::Posef {
@@ -547,7 +613,12 @@ fn to_xr(p: Pose) -> xr::Posef {
 
 fn from_xr(p: xr::Posef) -> Pose {
     Pose {
-        q: [p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w],
+        q: [
+            p.orientation.x,
+            p.orientation.y,
+            p.orientation.z,
+            p.orientation.w,
+        ],
         p: [p.position.x, p.position.y, p.position.z],
     }
 }
@@ -570,7 +641,12 @@ fn shared_epoch() -> u64 {
 }
 
 impl<'a> Session<'a> {
-    unsafe fn create(rt: &'a Runtime, system: xr::SystemId, device: &ID3D12Device, epoch: u64) -> Result<Session<'a>, String> {
+    unsafe fn create(
+        rt: &'a Runtime,
+        system: xr::SystemId,
+        device: &ID3D12Device,
+        epoch: u64,
+    ) -> Result<Session<'a>, String> {
         let api = &rt.api;
 
         let blank_view = xr::ViewConfigurationView {
@@ -587,14 +663,27 @@ impl<'a> Session<'a> {
         let mut count = 0u32;
         check(
             "xrEnumerateViewConfigurationViews",
-            (api.enumerate_view_configuration_views)(api.instance, system, xr::ViewConfigurationType::PRIMARY_STEREO, 2, &mut count, views.as_mut_ptr()),
+            (api.enumerate_view_configuration_views)(
+                api.instance,
+                system,
+                xr::ViewConfigurationType::PRIMARY_STEREO,
+                2,
+                &mut count,
+                views.as_mut_ptr(),
+            ),
         )?;
-        let max_size = (views[0].max_image_rect_width, views[0].max_image_rect_height);
+        let max_size = (
+            views[0].max_image_rect_width,
+            views[0].max_image_rect_height,
+        );
 
         let mut requirements = xr::GraphicsRequirementsD3D12KHR {
             ty: xr::StructureType::GRAPHICS_REQUIREMENTS_D3D12_KHR,
             next: std::ptr::null_mut(),
-            adapter_luid: xr::platform::LUID { LowPart: 0, HighPart: 0 },
+            adapter_luid: xr::platform::LUID {
+                LowPart: 0,
+                HighPart: 0,
+            },
             min_feature_level: 0,
         };
         check(
@@ -624,7 +713,10 @@ impl<'a> Session<'a> {
             system_id: system,
         };
         let mut handle = xr::Session::NULL;
-        check("xrCreateSession", (api.create_session)(api.instance, &info, &mut handle))?;
+        check(
+            "xrCreateSession",
+            (api.create_session)(api.instance, &info, &mut handle),
+        )?;
 
         let now = Instant::now();
         // From here on `Drop` undoes whatever was made.
@@ -666,19 +758,31 @@ impl<'a> Session<'a> {
             manifest_checked_at: now,
             started: now,
         };
-        for (kind, space) in [(xr::ReferenceSpaceType::LOCAL, &mut session.local), (xr::ReferenceSpaceType::VIEW, &mut session.view)] {
+        for (kind, space) in [
+            (xr::ReferenceSpaceType::LOCAL, &mut session.local),
+            (xr::ReferenceSpaceType::VIEW, &mut session.view),
+        ] {
             let info = xr::ReferenceSpaceCreateInfo {
                 ty: xr::StructureType::REFERENCE_SPACE_CREATE_INFO,
                 next: std::ptr::null(),
                 reference_space_type: kind,
                 pose_in_reference_space: IDENTITY,
             };
-            check("xrCreateReferenceSpace", (api.create_reference_space)(handle, &info, space))?;
+            check(
+                "xrCreateReferenceSpace",
+                (api.create_reference_space)(handle, &info, space),
+            )?;
         }
         let mut count = 0u32;
-        check("xrEnumerateSwapchainFormats", (api.enumerate_swapchain_formats)(handle, 0, &mut count, std::ptr::null_mut()))?;
+        check(
+            "xrEnumerateSwapchainFormats",
+            (api.enumerate_swapchain_formats)(handle, 0, &mut count, std::ptr::null_mut()),
+        )?;
         let mut formats = vec![0i64; count as usize];
-        check("xrEnumerateSwapchainFormats", (api.enumerate_swapchain_formats)(handle, count, &mut count, formats.as_mut_ptr()))?;
+        check(
+            "xrEnumerateSwapchainFormats",
+            (api.enumerate_swapchain_formats)(handle, count, &mut count, formats.as_mut_ptr()),
+        )?;
         formats.truncate(count as usize);
         session.formats = formats;
         if let Some(input) = &rt.input {
@@ -690,7 +794,9 @@ impl<'a> Session<'a> {
                         Err(e) => log!("headset: where the controllers are cannot be read in this session (the arms will not follow them): {e}"),
                     }
                 }
-                Err(e) => log!("headset: the Quest controllers cannot be read in this session: {e}"),
+                Err(e) => {
+                    log!("headset: the Quest controllers cannot be read in this session: {e}")
+                }
             }
         }
 
@@ -732,7 +838,11 @@ impl<'a> Session<'a> {
                     let profile = input.profile(api, self.handle);
                     log!(
                         "headset: controllers: {}",
-                        if profile.is_empty() { "none in use".to_string() } else { profile }
+                        if profile.is_empty() {
+                            "none in use".to_string()
+                        } else {
+                            profile
+                        }
                     );
                 }
                 continue;
@@ -740,7 +850,8 @@ impl<'a> Session<'a> {
             if event.ty != xr::StructureType::EVENT_DATA_SESSION_STATE_CHANGED {
                 continue;
             }
-            let changed = &*(&event as *const xr::EventDataBuffer).cast::<xr::EventDataSessionStateChanged>();
+            let changed =
+                &*(&event as *const xr::EventDataBuffer).cast::<xr::EventDataSessionStateChanged>();
             if changed.session.into_raw() != self.handle.into_raw() {
                 continue;
             }
@@ -828,12 +939,23 @@ impl<'a> Session<'a> {
             location_flags: xr::SpaceLocationFlags::EMPTY,
             pose: IDENTITY,
         };
-        check("xrLocateSpace", (self.rt.api.locate_space)(self.view, self.local, time, &mut location))?;
+        check(
+            "xrLocateSpace",
+            (self.rt.api.locate_space)(self.view, self.local, time, &mut location),
+        )?;
         let flags = location.location_flags.into_raw();
         let pose = from_xr(location.pose);
-        let oriented = flags & xr::SpaceLocationFlags::ORIENTATION_VALID.into_raw() != 0 && math::is_unit(pose.q);
-        let placed = flags & xr::SpaceLocationFlags::POSITION_VALID.into_raw() != 0 && pose.p.iter().all(|v| v.is_finite());
-        Ok((oriented.then_some(Pose { q: pose.q, p: if placed { pose.p } else { [0.0; 3] } }), placed))
+        let oriented = flags & xr::SpaceLocationFlags::ORIENTATION_VALID.into_raw() != 0
+            && math::is_unit(pose.q);
+        let placed = flags & xr::SpaceLocationFlags::POSITION_VALID.into_raw() != 0
+            && pose.p.iter().all(|v| v.is_finite());
+        Ok((
+            oriented.then_some(Pose {
+                q: pose.q,
+                p: if placed { pose.p } else { [0.0; 3] },
+            }),
+            placed,
+        ))
     }
 
     /// The distance between the eyes and the headset's vertical field of view (radians), when
@@ -864,18 +986,34 @@ impl<'a> Session<'a> {
         };
         let mut views = [blank, blank];
         let mut count = 0u32;
-        let r = (self.rt.api.locate_views)(self.handle, &info, &mut state, 2, &mut count, views.as_mut_ptr());
+        let r = (self.rt.api.locate_views)(
+            self.handle,
+            &info,
+            &mut state,
+            2,
+            &mut count,
+            views.as_mut_ptr(),
+        );
         if r.into_raw() < 0 || count < 2 {
             return None;
         }
         let (a, b) = (views[0].pose.position, views[1].pose.position);
         let ipd = ((a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2)).sqrt();
-        let vertical = views.iter().map(|v| v.fov.angle_up - v.fov.angle_down).fold(0.0f32, f32::max);
+        let vertical = views
+            .iter()
+            .map(|v| v.fov.angle_up - v.fov.angle_down)
+            .fold(0.0f32, f32::max);
         (ipd.is_finite() && vertical.is_finite() && vertical > 0.1).then_some((ipd, vertical))
     }
 
     /// Publishes the head for the mod and remembers it by its sequence number.
-    fn publish(&mut self, cfg: &Config, head: Option<Pose>, placed: bool, eyes: Option<(f32, f32)>) {
+    fn publish(
+        &mut self,
+        cfg: &Config,
+        head: Option<Pose>,
+        placed: bool,
+        eyes: Option<(f32, f32)>,
+    ) {
         let wanted = if cfg.fov_v_deg > 0.0 {
             cfg.fov_v_deg
         } else {
@@ -935,13 +1073,29 @@ impl<'a> Session<'a> {
             match action {
                 Action::DelayUp | Action::DelayDown => {
                     let c = config::update(|c| {
-                        c.delay_frames = if action == Action::DelayUp { c.delay_frames + 1 } else { c.delay_frames.saturating_sub(1) }
+                        c.delay_frames = if action == Action::DelayUp {
+                            c.delay_frames + 1
+                        } else {
+                            c.delay_frames.saturating_sub(1)
+                        }
                     });
-                    log!("hotkey: delay_frames = {} (to keep it, write it in viper_vr_host.toml)", c.delay_frames);
+                    log!(
+                        "hotkey: delay_frames = {} (to keep it, write it in viper_vr_host.toml)",
+                        c.delay_frames
+                    );
                 }
                 Action::Smaller | Action::Bigger => {
-                    let c = config::update(|c| c.image_scale += if action == Action::Bigger { 0.01 } else { -0.01 });
-                    log!("hotkey: image_scale = {:.2} (to keep it, write it in viper_vr_host.toml)", c.image_scale);
+                    let c = config::update(|c| {
+                        c.image_scale += if action == Action::Bigger {
+                            0.01
+                        } else {
+                            -0.01
+                        }
+                    });
+                    log!(
+                        "hotkey: image_scale = {:.2} (to keep it, write it in viper_vr_host.toml)",
+                        c.image_scale
+                    );
                 }
                 Action::Recentre => {
                     self.anchor = None;
@@ -964,7 +1118,9 @@ impl<'a> Session<'a> {
     /// The controllers become the game's pad, and the game's rumble goes to them. Returns what
     /// they say now (`None`: the runtime gives them to no one).
     unsafe fn read_controllers(&mut self, cfg: &Config) -> Result<Option<Touch>, String> {
-        let Some(input) = self.rt.input.as_ref().filter(|_| self.controllers) else { return Ok(None) };
+        let Some(input) = self.rt.input.as_ref().filter(|_| self.controllers) else {
+            return Ok(None);
+        };
         let api = &self.rt.api;
         let touch = input.read(api, self.handle)?;
         if touch.is_some() && !self.controllers_seen {
@@ -980,14 +1136,21 @@ impl<'a> Session<'a> {
         let mapped = touch.map(|t| self.mapper.map(&t, now_ms, cfg.dead_zone));
         pad::set(Some(mapped.unwrap_or_default()));
         let (low, high) = pad::rumble();
-        let strength = if touch.is_some() { [low * cfg.vibration, high * cfg.vibration] } else { [0.0; 2] };
+        let strength = if touch.is_some() {
+            [low * cfg.vibration, high * cfg.vibration]
+        } else {
+            [0.0; 2]
+        };
         input.vibrate(api, self.handle, strength, &mut self.buzz);
         Ok(touch)
     }
 
     /// Publishes where the two controllers are at `time` (the head's time), for the mod's arms.
     unsafe fn publish_hands(&mut self, touch: Option<Touch>, time: xr::Time) {
-        let (Some(input), Some(spaces)) = (self.rt.input.as_ref(), self.hand_spaces.as_ref()) else { return };
+        let (Some(input), Some(spaces)) = (self.rt.input.as_ref(), self.hand_spaces.as_ref())
+        else {
+            return;
+        };
         let mut hands = match touch {
             Some(_) => input.locate(&self.rt.api, spaces, self.local, time),
             None => [shm::Hand::default(); 2],
@@ -1007,7 +1170,12 @@ impl<'a> Session<'a> {
             );
         }
         if any || self.hands_published {
-            shm::publish_hands(&hands, self.started.elapsed().as_micros() as u64, self.last_head_seq, self.frame_no);
+            shm::publish_hands(
+                &hands,
+                self.started.elapsed().as_micros() as u64,
+                self.last_head_seq,
+                self.frame_no,
+            );
             self.hands_published = any;
         }
         self.stats.hands[0] += u32::from(hands[0].flags & shm::HAND_POSITION != 0);
@@ -1024,20 +1192,28 @@ impl<'a> Session<'a> {
 
     /// The headset swapchain for game pictures of `width` x `height`.
     unsafe fn ensure_chain(&mut self, width: u32, height: u32) -> Result<(), String> {
-        if self.chain.as_ref().is_some_and(|c| c.source == (width, height)) {
+        if self
+            .chain
+            .as_ref()
+            .is_some_and(|c| c.source == (width, height))
+        {
             return Ok(());
         }
         self.drop_chain();
         let api = &self.rt.api;
         let (w, h) = math::fit(width, height, self.max_size.0, self.max_size.1);
         let Some(format) = math::choose_format(&self.formats) else {
-            return Err(format!("the runtime offers no 8-bit colour format for its pictures (it offers {:?})", self.formats));
+            return Err(format!(
+                "the runtime offers no 8-bit colour format for its pictures (it offers {:?})",
+                self.formats
+            ));
         };
         let info = xr::SwapchainCreateInfo {
             ty: xr::StructureType::SWAPCHAIN_CREATE_INFO,
             next: std::ptr::null(),
             create_flags: xr::SwapchainCreateFlags::EMPTY,
-            usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT | xr::SwapchainUsageFlags::SAMPLED,
+            usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT
+                | xr::SwapchainUsageFlags::SAMPLED,
             format,
             sample_count: 1,
             width: w,
@@ -1047,7 +1223,10 @@ impl<'a> Session<'a> {
             mip_count: 1,
         };
         let mut handle = xr::Swapchain::NULL;
-        check("xrCreateSwapchain", (api.create_swapchain)(self.handle, &info, &mut handle))?;
+        check(
+            "xrCreateSwapchain",
+            (api.create_swapchain)(self.handle, &info, &mut handle),
+        )?;
         // Owned from here: a failure below destroys it through `drop_chain`.
         self.chain = Some(Chain {
             handle,
@@ -1057,7 +1236,10 @@ impl<'a> Session<'a> {
             released: false,
         });
         let mut count = 0u32;
-        check("xrEnumerateSwapchainImages", (api.enumerate_swapchain_images)(handle, 0, &mut count, std::ptr::null_mut()))?;
+        check(
+            "xrEnumerateSwapchainImages",
+            (api.enumerate_swapchain_images)(handle, 0, &mut count, std::ptr::null_mut()),
+        )?;
         let mut images = vec![
             xr::SwapchainImageD3D12KHR {
                 ty: xr::StructureType::SWAPCHAIN_IMAGE_D3D12_KHR,
@@ -1070,8 +1252,13 @@ impl<'a> Session<'a> {
             "xrEnumerateSwapchainImages",
             (api.enumerate_swapchain_images)(handle, count, &mut count, images.as_mut_ptr().cast()),
         )?;
-        let raw: Vec<*mut c_void> = images.iter().take(count as usize).map(|i| i.texture).collect();
-        self.renderer.set_targets(&raw, DXGI_FORMAT(format as i32), w, h)?;
+        let raw: Vec<*mut c_void> = images
+            .iter()
+            .take(count as usize)
+            .map(|i| i.texture)
+            .collect();
+        self.renderer
+            .set_targets(&raw, DXGI_FORMAT(format as i32), w, h)?;
         log!("headset: swapchain of {w}x{h}, format {format}, {} images, for game pictures of {width}x{height}", raw.len());
         Ok(())
     }
@@ -1091,24 +1278,39 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let api = &self.rt.api;
-        let Some(chain) = self.chain.as_mut() else { return Ok(()) };
+        let Some(chain) = self.chain.as_mut() else {
+            return Ok(());
+        };
 
         let mut index = 0u32;
-        check("xrAcquireSwapchainImage", (api.acquire_swapchain_image)(chain.handle, std::ptr::null(), &mut index))?;
+        check(
+            "xrAcquireSwapchainImage",
+            (api.acquire_swapchain_image)(chain.handle, std::ptr::null(), &mut index),
+        )?;
         let wait = xr::SwapchainImageWaitInfo {
             ty: xr::StructureType::SWAPCHAIN_IMAGE_WAIT_INFO,
             next: std::ptr::null(),
             timeout: xr::Duration::from_nanos(2_000_000_000),
         };
-        if check("xrWaitSwapchainImage", (api.wait_swapchain_image)(chain.handle, &wait))? == xr::Result::TIMEOUT_EXPIRED {
-            return Err("xrWaitSwapchainImage: the runtime did not hand over an image in 2 s".into());
+        if check(
+            "xrWaitSwapchainImage",
+            (api.wait_swapchain_image)(chain.handle, &wait),
+        )? == xr::Result::TIMEOUT_EXPIRED
+        {
+            return Err(
+                "xrWaitSwapchainImage: the runtime did not hand over an image in 2 s".into(),
+            );
         }
 
         // Taken only now: from here to the draw nothing can fail, and the draw signals the read
         // fence in every case, so the present side never waits for a read that is not coming.
         let taken: Option<(Frame, ID3D12Fence, u64)> = {
             let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-            match (shared.epoch == self.epoch, shared.latest.clone(), shared.copy_fence.clone()) {
+            match (
+                shared.epoch == self.epoch,
+                shared.latest.clone(),
+                shared.copy_fence.clone(),
+            ) {
                 (true, Some(frame), Some(fence)) => {
                     shared.next_read += 1;
                     let value = shared.next_read;
@@ -1122,7 +1324,10 @@ impl<'a> Session<'a> {
             Some((frame, fence, value)) => self.renderer.draw(index as usize, frame, fence, *value),
             None => Ok(()),
         };
-        check("xrReleaseSwapchainImage", (api.release_swapchain_image)(chain.handle, std::ptr::null()))?;
+        check(
+            "xrReleaseSwapchainImage",
+            (api.release_swapchain_image)(chain.handle, std::ptr::null()),
+        )?;
         drawn?;
         let Some((frame, _, _)) = taken else {
             // The picture went away in between (a new swap chain): the image was released as it
@@ -1151,7 +1356,14 @@ impl<'a> Session<'a> {
             if self.streak >= MODE_STREAK {
                 self.vr = wants_vr;
                 self.streak = 0;
-                log!("headset: the mod {} the game camera with the head", if wants_vr { "now turns" } else { "no longer turns" });
+                log!(
+                    "headset: the mod {} the game camera with the head",
+                    if wants_vr {
+                        "now turns"
+                    } else {
+                        "no longer turns"
+                    }
+                );
             }
         }
         Ok(())
@@ -1167,14 +1379,21 @@ impl<'a> Session<'a> {
             predicted_display_period: xr::Duration::from_nanos(0),
             should_render: xr::FALSE,
         };
-        check("xrWaitFrame", (api.wait_frame)(self.handle, std::ptr::null(), &mut state))?;
-        check("xrBeginFrame", (api.begin_frame)(self.handle, std::ptr::null()))?;
+        check(
+            "xrWaitFrame",
+            (api.wait_frame)(self.handle, std::ptr::null(), &mut state),
+        )?;
+        check(
+            "xrBeginFrame",
+            (api.begin_frame)(self.handle, std::ptr::null()),
+        )?;
         let time = state.predicted_display_time;
         let render = bool::from(state.should_render);
         self.stats.frames += 1;
 
         // The head, for the game (a little ahead when asked) and for the flat screen.
-        let ahead = xr::Time::from_nanos(time.as_nanos() + (f64::from(cfg.predict_ms) * 1e6) as i64);
+        let ahead =
+            xr::Time::from_nanos(time.as_nanos() + (f64::from(cfg.predict_ms) * 1e6) as i64);
         let (head, placed) = self.locate_head(ahead)?;
         let eyes = self.locate_eyes(time);
         self.publish(&cfg, head, placed, eyes);
@@ -1192,7 +1411,11 @@ impl<'a> Session<'a> {
         let views;
         let projection;
         let quad;
-        if let (true, Some(chain), Some(shown)) = (render, self.chain.as_ref().filter(|c| c.released), self.shown) {
+        if let (true, Some(chain), Some(shown)) = (
+            render,
+            self.chain.as_ref().filter(|c| c.released),
+            self.shown,
+        ) {
             self.stats.rendered += 1;
             let sub_image = xr::SwapchainSubImage {
                 swapchain: chain.handle,
@@ -1216,8 +1439,18 @@ impl<'a> Session<'a> {
                 // The pose the game drew this picture with; without one (forced VR mode, or a
                 // label too old), the head now: the picture then moves with the head.
                 let pose = shown.pose.or(self.head).unwrap_or(Pose::IDENTITY);
-                let fov_deg = if shown.fov_deg >= GAME_FOV_MIN * 0.5 { shown.fov_deg } else { self.game_fov_deg.max(GAME_FOV_MIN) };
-                let (th, tv) = math::fov_tangents(fov_deg, shown.width, shown.height, cfg.fov_horizontal, cfg.image_scale);
+                let fov_deg = if shown.fov_deg >= GAME_FOV_MIN * 0.5 {
+                    shown.fov_deg
+                } else {
+                    self.game_fov_deg.max(GAME_FOV_MIN)
+                };
+                let (th, tv) = math::fov_tangents(
+                    fov_deg,
+                    shown.width,
+                    shown.height,
+                    cfg.fov_horizontal,
+                    cfg.image_scale,
+                );
                 let fov = xr::Fovf {
                     angle_left: -th.atan(),
                     angle_right: th.atan(),
@@ -1243,9 +1476,15 @@ impl<'a> Session<'a> {
                 };
                 layers.push((&projection as *const xr::CompositionLayerProjection).cast());
             } else {
-                let anchor = *self.anchor.get_or_insert_with(|| math::anchor_of(self.head.unwrap_or(Pose::IDENTITY)));
+                let anchor = *self
+                    .anchor
+                    .get_or_insert_with(|| math::anchor_of(self.head.unwrap_or(Pose::IDENTITY)));
                 let pose = math::screen_pose(anchor, cfg.screen_distance);
-                let aspect = if shown.width > 0 { shown.height as f32 / shown.width as f32 } else { 9.0 / 16.0 };
+                let aspect = if shown.width > 0 {
+                    shown.height as f32 / shown.width as f32
+                } else {
+                    9.0 / 16.0
+                };
                 quad = xr::CompositionLayerQuad {
                     ty: xr::StructureType::COMPOSITION_LAYER_QUAD,
                     next: std::ptr::null(),
@@ -1268,7 +1507,11 @@ impl<'a> Session<'a> {
             display_time: time,
             environment_blend_mode: xr::EnvironmentBlendMode::OPAQUE,
             layer_count: layers.len() as u32,
-            layers: if layers.is_empty() { std::ptr::null() } else { layers.as_ptr() },
+            layers: if layers.is_empty() {
+                std::ptr::null()
+            } else {
+                layers.as_ptr()
+            },
         };
         check("xrEndFrame", (api.end_frame)(self.handle, &end))?;
         self.report(&cfg);
@@ -1360,7 +1603,13 @@ impl Drop for Session<'_> {
         unsafe {
             self.drop_chain();
             let api = &self.rt.api;
-            for space in self.hand_spaces.take().into_iter().flatten().chain([self.view, self.local]) {
+            for space in self
+                .hand_spaces
+                .take()
+                .into_iter()
+                .flatten()
+                .chain([self.view, self.local])
+            {
                 if space.into_raw() != 0 {
                     (api.destroy_space)(space);
                 }
@@ -1392,7 +1641,9 @@ fn pause(d: Duration) {
     // In short steps: the thread ends soon after the DLL switches itself off.
     let until = Instant::now() + d;
     while Instant::now() < until && !DISABLED.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())));
+        std::thread::sleep(
+            Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())),
+        );
     }
 }
 
@@ -1429,7 +1680,11 @@ fn run() {
                 continue;
             }
         };
-        once.say(format!("OpenXR runtime: {} ({})", rt.name, rt.manifest.display()));
+        once.say(format!(
+            "OpenXR runtime: {} ({})",
+            rt.name,
+            rt.manifest.display()
+        ));
 
         let mut manifest_checked = Instant::now();
         loop {
@@ -1451,7 +1706,10 @@ fn run() {
             let system = match unsafe { rt.system() } {
                 Ok(Some(system)) => system,
                 Ok(None) => {
-                    once.say(format!("no headset is connected to {} yet: waiting for it", rt.name));
+                    once.say(format!(
+                        "no headset is connected to {} yet: waiting for it",
+                        rt.name
+                    ));
                     pause(Duration::from_secs(2));
                     continue;
                 }
@@ -1462,7 +1720,9 @@ fn run() {
                     break;
                 }
             };
-            let Some((device, epoch)) = shared_device() else { break };
+            let Some((device, epoch)) = shared_device() else {
+                break;
+            };
             // SAFETY: as above; the session borrows the runtime and is dropped before it.
             let end = unsafe {
                 match Session::create(&rt, system, &device, epoch) {

@@ -101,11 +101,19 @@ pub(crate) struct Renderer {
     targets: Option<Targets>,
 }
 
-type SerializeRootSignature = unsafe extern "system" fn(*const D3D12_ROOT_SIGNATURE_DESC, i32, *mut *mut c_void, *mut *mut c_void) -> HRESULT;
+type SerializeRootSignature = unsafe extern "system" fn(
+    *const D3D12_ROOT_SIGNATURE_DESC,
+    i32,
+    *mut *mut c_void,
+    *mut *mut c_void,
+) -> HRESULT;
 
 fn blob_bytes(blob: &ID3DBlob) -> Vec<u8> {
     // SAFETY: the blob owns `GetBufferSize` bytes at `GetBufferPointer`.
-    unsafe { std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize()).to_vec() }
+    unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize())
+            .to_vec()
+    }
 }
 
 unsafe fn compile(entry: PCSTR, target: PCSTR) -> Result<Vec<u8>, String> {
@@ -127,8 +135,14 @@ unsafe fn compile(entry: PCSTR, target: PCSTR) -> Result<Vec<u8>, String> {
     match (r, code) {
         (Ok(()), Some(code)) => Ok(blob_bytes(&code)),
         (r, _) => {
-            let text = errors.map(|e| String::from_utf8_lossy(&blob_bytes(&e)).into_owned()).unwrap_or_default();
-            Err(format!("the shader did not compile ({:?}): {}", r.err(), text.trim()))
+            let text = errors
+                .map(|e| String::from_utf8_lossy(&blob_bytes(&e)).into_owned())
+                .unwrap_or_default();
+            Err(format!(
+                "the shader did not compile ({:?}): {}",
+                r.err(),
+                text.trim()
+            ))
         }
     }
 }
@@ -136,7 +150,8 @@ unsafe fn compile(entry: PCSTR, target: PCSTR) -> Result<Vec<u8>, String> {
 unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, String> {
     // Resolved by hand: Darner loads d3d12.dll late and its own way, and this DLL must not pull
     // it in at load time through an import of its own.
-    let module = GetModuleHandleW(w!("d3d12.dll")).map_err(|e| format!("d3d12.dll is not loaded: {e}"))?;
+    let module =
+        GetModuleHandleW(w!("d3d12.dll")).map_err(|e| format!("d3d12.dll is not loaded: {e}"))?;
     let Some(f) = GetProcAddress(module, s!("D3D12SerializeRootSignature")) else {
         return Err("d3d12.dll has no D3D12SerializeRootSignature".into());
     };
@@ -196,7 +211,12 @@ unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, S
     };
     let mut blob: *mut c_void = std::ptr::null_mut();
     let mut errors: *mut c_void = std::ptr::null_mut();
-    let hr = serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1.0, &mut blob, &mut errors);
+    let hr = serialize(
+        &desc,
+        D3D_ROOT_SIGNATURE_VERSION_1.0,
+        &mut blob,
+        &mut errors,
+    );
     if !errors.is_null() {
         drop(ID3DBlob::from_raw(errors));
     }
@@ -204,7 +224,9 @@ unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, S
         return Err(format!("D3D12SerializeRootSignature: {hr:?}"));
     }
     let blob = ID3DBlob::from_raw(blob);
-    device.CreateRootSignature(0, &blob_bytes(&blob)).map_err(|e| format!("CreateRootSignature: {e}"))
+    device
+        .CreateRootSignature(0, &blob_bytes(&blob))
+        .map_err(|e| format!("CreateRootSignature: {e}"))
 }
 
 impl Renderer {
@@ -231,12 +253,16 @@ impl Renderer {
                 NodeMask: 0,
             })
             .map_err(e("CreateDescriptorHeap"))?;
-        let srv_size = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
+        let srv_size = device
+            .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+            as usize;
         let mut allocators = Vec::new();
         for _ in 0..ALLOCATORS {
             allocators.push(
                 device
-                    .CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                    .CreateCommandAllocator::<ID3D12CommandAllocator>(
+                        D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    )
                     .map_err(e("CreateCommandAllocator"))?,
             );
         }
@@ -244,7 +270,9 @@ impl Renderer {
             .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None)
             .map_err(e("CreateCommandList"))?;
         list.Close().map_err(e("Close"))?;
-        let read_fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).map_err(e("CreateFence"))?;
+        let read_fence: ID3D12Fence = device
+            .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+            .map_err(e("CreateFence"))?;
         let event = CreateEventW(None, false, false, None).map_err(e("CreateEventW"))?;
         Ok(Renderer {
             device: device.clone(),
@@ -275,7 +303,13 @@ impl Renderer {
     }
 
     /// The headset swapchain's images (`raw`: `ID3D12Resource` pointers the runtime owns).
-    pub(crate) unsafe fn set_targets(&mut self, raw: &[*mut c_void], format: DXGI_FORMAT, width: u32, height: u32) -> Result<(), String> {
+    pub(crate) unsafe fn set_targets(
+        &mut self,
+        raw: &[*mut c_void],
+        format: DXGI_FORMAT,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
         self.clear_targets();
         let e = |what: &'static str| move |e: windows::core::Error| format!("{what}: {e}");
         let mut images = Vec::new();
@@ -294,7 +328,10 @@ impl Renderer {
                 NodeMask: 0,
             })
             .map_err(e("CreateDescriptorHeap (targets)"))?;
-        let rtv_size = self.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) as usize;
+        let rtv_size = self
+            .device
+            .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV)
+            as usize;
         let start = heap.GetCPUDescriptorHandleForHeapStart();
         for (i, image) in images.iter().enumerate() {
             // The format is given: runtimes make their images typeless.
@@ -302,10 +339,19 @@ impl Renderer {
                 Format: format,
                 ViewDimension: D3D12_RTV_DIMENSION_TEXTURE2D,
                 Anonymous: D3D12_RENDER_TARGET_VIEW_DESC_0 {
-                    Texture2D: D3D12_TEX2D_RTV { MipSlice: 0, PlaneSlice: 0 },
+                    Texture2D: D3D12_TEX2D_RTV {
+                        MipSlice: 0,
+                        PlaneSlice: 0,
+                    },
                 },
             };
-            self.device.CreateRenderTargetView(image, Some(&desc), D3D12_CPU_DESCRIPTOR_HANDLE { ptr: start.ptr + i * rtv_size });
+            self.device.CreateRenderTargetView(
+                image,
+                Some(&desc),
+                D3D12_CPU_DESCRIPTOR_HANDLE {
+                    ptr: start.ptr + i * rtv_size,
+                },
+            );
         }
 
         let mut pso_desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
@@ -328,12 +374,19 @@ impl Renderer {
             },
             PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
             NumRenderTargets: 1,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             ..Default::default()
         };
-        pso_desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
+        pso_desc.BlendState.RenderTarget[0].RenderTargetWriteMask =
+            D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
         pso_desc.RTVFormats[0] = format;
-        let pso: ID3D12PipelineState = self.device.CreateGraphicsPipelineState(&pso_desc).map_err(e("CreateGraphicsPipelineState"))?;
+        let pso: ID3D12PipelineState = self
+            .device
+            .CreateGraphicsPipelineState(&pso_desc)
+            .map_err(e("CreateGraphicsPipelineState"))?;
 
         self.targets = Some(Targets {
             images,
@@ -371,7 +424,13 @@ impl Renderer {
     /// (`copy_fence` at the frame's value) is done on the card; `value`: what the read fence is
     /// signalled with afterwards, in every case (the present side waits for it before it writes
     /// that texture again).
-    pub(crate) unsafe fn draw(&mut self, index: usize, frame: &Frame, copy_fence: &ID3D12Fence, value: u64) -> Result<(), String> {
+    pub(crate) unsafe fn draw(
+        &mut self,
+        index: usize,
+        frame: &Frame,
+        copy_fence: &ID3D12Fence,
+        value: u64,
+    ) -> Result<(), String> {
         let recorded = self.record(index, frame);
         let mut result = recorded.map_err(|e| format!("recording the draw: {e}"));
         if result.is_ok() {
@@ -397,7 +456,9 @@ impl Renderer {
     }
 
     unsafe fn record(&mut self, index: usize, frame: &Frame) -> windows::core::Result<()> {
-        let Some(t) = self.targets.as_ref() else { return Err(windows::core::Error::empty()) };
+        let Some(t) = self.targets.as_ref() else {
+            return Err(windows::core::Error::empty());
+        };
         if index >= t.images.len() {
             return Err(windows::core::Error::empty());
         }
@@ -424,12 +485,16 @@ impl Renderer {
                 },
             },
         };
-        self.device.CreateShaderResourceView(&frame.tex, Some(&srv), srv_cpu);
+        self.device
+            .CreateShaderResourceView(&frame.tex, Some(&srv), srv_cpu);
 
         let rtv = D3D12_CPU_DESCRIPTOR_HANDLE {
             ptr: t.heap.GetCPUDescriptorHandleForHeapStart().ptr + index * t.rtv_size,
         };
-        let constants: [u32; 2] = [u32::from(is_linear_source(frame.format)), u32::from(is_srgb_target(t.format))];
+        let constants: [u32; 2] = [
+            u32::from(is_linear_source(frame.format)),
+            u32::from(is_srgb_target(t.format)),
+        ];
         list.SetGraphicsRootSignature(&self.root);
         list.SetDescriptorHeaps(&[Some(self.srv_heap.clone())]);
         list.SetGraphicsRootDescriptorTable(0, srv_gpu);
@@ -460,7 +525,11 @@ impl Renderer {
         // SAFETY: plain calls on live objects; the event is ours.
         unsafe {
             if self.completed() < self.last_signalled {
-                if self.read_fence.SetEventOnCompletion(self.last_signalled, self.event).is_err() {
+                if self
+                    .read_fence
+                    .SetEventOnCompletion(self.last_signalled, self.event)
+                    .is_err()
+                {
                     return false;
                 }
                 if WaitForSingleObject(self.event, ms) != WAIT_OBJECT_0 {

@@ -17,8 +17,16 @@ impl Pose {
 pub(crate) fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let [x, y, z, w] = q;
     // v + 2w(u x v) + 2 u x (u x v), with u = (x, y, z)
-    let c1 = [y * v[2] - z * v[1], z * v[0] - x * v[2], x * v[1] - y * v[0]];
-    let c2 = [y * c1[2] - z * c1[1], z * c1[0] - x * c1[2], x * c1[1] - y * c1[0]];
+    let c1 = [
+        y * v[2] - z * v[1],
+        z * v[0] - x * v[2],
+        x * v[1] - y * v[0],
+    ];
+    let c2 = [
+        y * c1[2] - z * c1[1],
+        z * c1[0] - x * c1[2],
+        x * c1[1] - y * c1[0],
+    ];
     [
         v[0] + 2.0 * (w * c1[0] + c2[0]),
         v[1] + 2.0 * (w * c1[1] + c2[1]),
@@ -59,26 +67,48 @@ pub(crate) fn screen_pose(anchor: Pose, distance: f32) -> Pose {
     let ahead = rotate(anchor.q, [0.0, 0.0, -distance]);
     Pose {
         q: anchor.q,
-        p: [anchor.p[0] + ahead[0], anchor.p[1] + ahead[1], anchor.p[2] + ahead[2]],
+        p: [
+            anchor.p[0] + ahead[0],
+            anchor.p[1] + ahead[1],
+            anchor.p[2] + ahead[2],
+        ],
     }
 }
 
 /// Tangents of the half angles (horizontal, vertical) a picture of `width` x `height` drawn with
 /// the field of view `fov_deg` (vertical, or horizontal with `horizontal`) covers, times `scale`.
-pub(crate) fn fov_tangents(fov_deg: f32, width: u32, height: u32, horizontal: bool, scale: f32) -> (f32, f32) {
-    let aspect = if width > 0 && height > 0 { width as f32 / height as f32 } else { 16.0 / 9.0 };
+pub(crate) fn fov_tangents(
+    fov_deg: f32,
+    width: u32,
+    height: u32,
+    horizontal: bool,
+    scale: f32,
+) -> (f32, f32) {
+    let aspect = if width > 0 && height > 0 {
+        width as f32 / height as f32
+    } else {
+        16.0 / 9.0
+    };
     let t = (fov_deg.clamp(10.0, 170.0).to_radians() * 0.5).tan();
-    let (th, tv) = if horizontal { (t, t / aspect) } else { (t * aspect, t) };
+    let (th, tv) = if horizontal {
+        (t, t / aspect)
+    } else {
+        (t * aspect, t)
+    };
     (th * scale, tv * scale)
 }
 
 /// `width` x `height` made to fit in `max_w` x `max_h`, keeping its shape.
 pub(crate) fn fit(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
-    if width == 0 || height == 0 || max_w == 0 || max_h == 0 || (width <= max_w && height <= max_h) {
+    if width == 0 || height == 0 || max_w == 0 || max_h == 0 || (width <= max_w && height <= max_h)
+    {
         return (width.max(1), height.max(1));
     }
     let k = (max_w as f64 / width as f64).min(max_h as f64 / height as f64);
-    (((width as f64 * k) as u32).max(1), ((height as f64 * k) as u32).max(1))
+    (
+        ((width as f64 * k) as u32).max(1),
+        ((height as f64 * k) as u32).max(1),
+    )
 }
 
 /// DXGI formats the headset's swapchain may have, best first: R8G8B8A8_UNORM_SRGB,
@@ -100,7 +130,10 @@ mod tests {
     #[test]
     fn yaw_turns_left() {
         let q = from_yaw(std::f32::consts::FRAC_PI_2);
-        assert!(close(rotate(q, [0.0, 0.0, -1.0]), [-1.0, 0.0, 0.0]), "90 degrees left of -Z is -X");
+        assert!(
+            close(rotate(q, [0.0, 0.0, -1.0]), [-1.0, 0.0, 0.0]),
+            "90 degrees left of -Z is -X"
+        );
         assert!((yaw_of(q) - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
         assert!(yaw_of(Pose::IDENTITY.q).abs() < 1e-6);
     }
@@ -119,8 +152,14 @@ mod tests {
     #[test]
     fn screen_hangs_in_front_of_where_the_head_looks() {
         // Looking 90 degrees left (towards -X), tilted: the screen is 2 m towards -X, upright.
-        let tilt = mul(from_yaw(std::f32::consts::FRAC_PI_2), [0.2f32.sin(), 0.0, 0.0, 0.2f32.cos()]);
-        let anchor = anchor_of(Pose { q: tilt, p: [1.0, 1.5, 0.0] });
+        let tilt = mul(
+            from_yaw(std::f32::consts::FRAC_PI_2),
+            [0.2f32.sin(), 0.0, 0.0, 0.2f32.cos()],
+        );
+        let anchor = anchor_of(Pose {
+            q: tilt,
+            p: [1.0, 1.5, 0.0],
+        });
         let s = screen_pose(anchor, 2.0);
         assert!(close(s.p, [-1.0, 1.5, 0.0]), "{:?}", s.p);
         assert!(close(rotate(s.q, [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]));

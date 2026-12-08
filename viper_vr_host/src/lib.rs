@@ -58,7 +58,11 @@ pub(crate) fn guarded(what: &str, f: impl FnOnce()) {
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> i32 {
+pub unsafe extern "system" fn DllMain(
+    module: HINSTANCE,
+    reason: u32,
+    _reserved: *mut c_void,
+) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         MODULE.store(module.0 as usize, Ordering::SeqCst);
         // Under the loader lock: only memory writes and plain kernel32 calls from here (no

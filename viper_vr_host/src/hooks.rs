@@ -151,8 +151,16 @@ pub(crate) fn install() {
         // happen: the title has not started) would still find it.
         let mut any = false;
         for (name, hook, store) in [
-            ("CreateDXGIFactory2", hook_create_factory2 as *const () as usize, &ORIG_FACTORY2),
-            ("CreateDXGIFactory1", hook_create_factory1 as *const () as usize, &ORIG_FACTORY1),
+            (
+                "CreateDXGIFactory2",
+                hook_create_factory2 as *const () as usize,
+                &ORIG_FACTORY2,
+            ),
+            (
+                "CreateDXGIFactory1",
+                hook_create_factory1 as *const () as usize,
+                &ORIG_FACTORY1,
+            ),
         ] {
             match patch_import("dxgi.dll", name, hook) {
                 Some(old) => {
@@ -176,7 +184,11 @@ pub(crate) fn install() {
 
 // --- Hooks ---------------------------------------------------------------------------------------------
 
-unsafe extern "system" fn hook_create_factory2(flags: u32, riid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn hook_create_factory2(
+    flags: u32,
+    riid: *const GUID,
+    out: *mut *mut c_void,
+) -> HRESULT {
     let orig = ORIG_FACTORY2.load(Ordering::SeqCst);
     if orig == 0 {
         return HRESULT(0x8000_4005u32 as i32); // E_FAIL: cannot happen (stored before the patch)
@@ -190,7 +202,10 @@ unsafe extern "system" fn hook_create_factory2(flags: u32, riid: *const GUID, ou
     hr
 }
 
-unsafe extern "system" fn hook_create_factory1(riid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+unsafe extern "system" fn hook_create_factory1(
+    riid: *const GUID,
+    out: *mut *mut c_void,
+) -> HRESULT {
     let orig = ORIG_FACTORY1.load(Ordering::SeqCst);
     if orig == 0 {
         return HRESULT(0x8000_4005u32 as i32);
@@ -206,8 +221,12 @@ unsafe extern "system" fn hook_create_factory1(riid: *const GUID, out: *mut *mut
 
 unsafe fn on_factory(factory: *mut c_void) {
     // Whatever interface was asked for, the slot is counted on IDXGIFactory2's own table.
-    let Some(unknown) = windows::core::IUnknown::from_raw_borrowed(&factory) else { return };
-    let Ok(f2) = unknown.cast::<IDXGIFactory2>() else { return };
+    let Some(unknown) = windows::core::IUnknown::from_raw_borrowed(&factory) else {
+        return;
+    };
+    let Ok(f2) = unknown.cast::<IDXGIFactory2>() else {
+        return;
+    };
     patch_method(
         f2.as_raw(),
         SLOT_CREATE_SWAP_CHAIN_FOR_HWND,
@@ -226,7 +245,9 @@ unsafe extern "system" fn hook_create_swap_chain_for_hwnd(
     out: *mut *mut c_void,
 ) -> HRESULT {
     let table = *(this as *const usize);
-    let Some(orig) = original(table, SLOT_CREATE_SWAP_CHAIN_FOR_HWND).or_else(|| any_original(SLOT_CREATE_SWAP_CHAIN_FOR_HWND)) else {
+    let Some(orig) = original(table, SLOT_CREATE_SWAP_CHAIN_FOR_HWND)
+        .or_else(|| any_original(SLOT_CREATE_SWAP_CHAIN_FOR_HWND))
+    else {
         return HRESULT(0x8000_4005u32 as i32);
     };
     let orig: CreateSwapChainForHwnd = std::mem::transmute(orig);
@@ -240,15 +261,31 @@ unsafe extern "system" fn hook_create_swap_chain_for_hwnd(
 
 unsafe fn on_swap_chain(chain: *mut c_void, device: *mut c_void) {
     // A Direct3D 12 swap chain is made on a command queue; anything else is not the game's.
-    let Some(unknown) = windows::core::IUnknown::from_raw_borrowed(&device) else { return };
+    let Some(unknown) = windows::core::IUnknown::from_raw_borrowed(&device) else {
+        return;
+    };
     let Ok(queue) = unknown.cast::<ID3D12CommandQueue>() else {
         log!("a swap chain was made on something that is not a Direct3D 12 queue: left alone");
         return;
     };
-    let Some(chain_unknown) = windows::core::IUnknown::from_raw_borrowed(&chain) else { return };
-    let Ok(chain1) = chain_unknown.cast::<IDXGISwapChain1>() else { return };
-    patch_method(chain1.as_raw(), SLOT_PRESENT, hook_present as *const () as usize, "IDXGISwapChain::Present");
-    patch_method(chain1.as_raw(), SLOT_PRESENT1, hook_present1 as *const () as usize, "IDXGISwapChain1::Present1");
+    let Some(chain_unknown) = windows::core::IUnknown::from_raw_borrowed(&chain) else {
+        return;
+    };
+    let Ok(chain1) = chain_unknown.cast::<IDXGISwapChain1>() else {
+        return;
+    };
+    patch_method(
+        chain1.as_raw(),
+        SLOT_PRESENT,
+        hook_present as *const () as usize,
+        "IDXGISwapChain::Present",
+    );
+    patch_method(
+        chain1.as_raw(),
+        SLOT_PRESENT1,
+        hook_present1 as *const () as usize,
+        "IDXGISwapChain1::Present1",
+    );
     crate::capture::swap_chain_made(chain1, queue);
 }
 
@@ -279,7 +316,12 @@ unsafe extern "system" fn hook_present(this: *mut c_void, sync: u32, flags: u32)
     hr
 }
 
-unsafe extern "system" fn hook_present1(this: *mut c_void, sync: u32, flags: u32, params: *const c_void) -> HRESULT {
+unsafe extern "system" fn hook_present1(
+    this: *mut c_void,
+    sync: u32,
+    flags: u32,
+    params: *const c_void,
+) -> HRESULT {
     let table = *(this as *const usize);
     let Some(orig) = original(table, SLOT_PRESENT1).or_else(|| any_original(SLOT_PRESENT1)) else {
         return HRESULT(0x8000_4005u32 as i32);

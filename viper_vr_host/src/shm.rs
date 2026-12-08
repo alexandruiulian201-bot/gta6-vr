@@ -14,7 +14,9 @@ use std::sync::atomic::{fence, AtomicUsize, Ordering};
 
 use windows::core::w;
 use windows::Win32::Foundation::INVALID_HANDLE_VALUE;
-use windows::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_ALL_ACCESS, PAGE_READWRITE};
+use windows::Win32::System::Memory::{
+    CreateFileMappingW, MapViewOfFile, FILE_MAP_ALL_ACCESS, PAGE_READWRITE,
+};
 
 pub(crate) const POSE_MAGIC: u32 = 0x3150_5256; // "VRP1"
 pub(crate) const POSE_SIZE: usize = 128;
@@ -43,7 +45,14 @@ static GAME: AtomicUsize = AtomicUsize::new(0);
 static HANDS: AtomicUsize = AtomicUsize::new(0);
 
 unsafe fn map(name: windows::core::PCWSTR, size: usize) -> usize {
-    let Ok(h) = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, size as u32, name) else {
+    let Ok(h) = CreateFileMappingW(
+        INVALID_HANDLE_VALUE,
+        None,
+        PAGE_READWRITE,
+        0,
+        size as u32,
+        name,
+    ) else {
         return 0;
     };
     // The handle is kept for the life of the process: the block must outlive every reader.
@@ -186,7 +195,11 @@ pub(crate) fn publish_hands(hands: &[Hand; 2], time_us: u64, head_seq: u32, fram
         }
         wr32(p, 8, seq);
         fence(Ordering::SeqCst);
-        wr32(p, 12, (hands[0].flags & 0xFF) | ((hands[1].flags & 0xFF) << 8));
+        wr32(
+            p,
+            12,
+            (hands[0].flags & 0xFF) | ((hands[1].flags & 0xFF) << 8),
+        );
         std::ptr::write_volatile((p + 16) as *mut u64, time_us);
         wr32(p, 24, head_seq);
         wr32(p, 28, frame);

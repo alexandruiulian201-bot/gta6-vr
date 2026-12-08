@@ -80,22 +80,36 @@ mod tests {
     fn absolute_path_with_escapes() {
         let json = r#"{ "file_format_version": "1.0.0", "runtime": { "name": "VDXR", "library_path": "C:\\Program Files\\Virtual Desktop Streamer\\OpenXR\\virtualdesktop-openxr.dll" } }"#;
         let lib = library_of(Path::new("C:\\x\\m.json"), json).unwrap();
-        assert_eq!(lib.to_string_lossy(), "C:\\Program Files\\Virtual Desktop Streamer\\OpenXR\\virtualdesktop-openxr.dll");
+        assert_eq!(
+            lib.to_string_lossy(),
+            "C:\\Program Files\\Virtual Desktop Streamer\\OpenXR\\virtualdesktop-openxr.dll"
+        );
         assert_eq!(string_value(json, "name").as_deref(), Some("VDXR"));
     }
 
     #[test]
     fn relative_path_is_beside_the_manifest() {
-        let json = "\u{feff}{\"runtime\":{\"library_path\" : \".\\\\bin\\\\..\\\\vrclient_x64.dll\"}}";
+        let json =
+            "\u{feff}{\"runtime\":{\"library_path\" : \".\\\\bin\\\\..\\\\vrclient_x64.dll\"}}";
         let lib = string_value(json.trim_start_matches('\u{feff}'), "library_path").unwrap();
         assert_eq!(lib, ".\\bin\\..\\vrclient_x64.dll");
     }
 
     #[test]
     fn forward_slashes_and_missing_key() {
-        assert_eq!(string_value(r#"{"library_path":"C:/a/b.dll"}"#, "library_path").as_deref(), Some("C:/a/b.dll"));
+        assert_eq!(
+            string_value(r#"{"library_path":"C:/a/b.dll"}"#, "library_path").as_deref(),
+            Some("C:/a/b.dll")
+        );
         assert_eq!(string_value(r#"{"runtime":{}}"#, "library_path"), None);
         // The key's name inside a value is not the key.
-        assert_eq!(string_value(r#"{"name":"library_path","library_path":"x.dll"}"#, "library_path").as_deref(), Some("x.dll"));
+        assert_eq!(
+            string_value(
+                r#"{"name":"library_path","library_path":"x.dll"}"#,
+                "library_path"
+            )
+            .as_deref(),
+            Some("x.dll")
+        );
     }
 }

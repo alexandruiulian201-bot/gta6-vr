@@ -47,9 +47,15 @@ pub(crate) fn init(own: HMODULE) {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
     );
-    let beside_game = exe.as_ref().and_then(|p| p.parent()).map(|d| d.join("mods")).filter(|d| d.is_dir());
+    let beside_game = exe
+        .as_ref()
+        .and_then(|p| p.parent())
+        .map(|d| d.join("mods"))
+        .filter(|d| d.is_dir());
     let beside_dll = module_path(own).and_then(|p| p.parent().map(Path::to_path_buf));
-    let dir = beside_game.or(beside_dll).unwrap_or_else(|| PathBuf::from("."));
+    let dir = beside_game
+        .or(beside_dll)
+        .unwrap_or_else(|| PathBuf::from("."));
     let file = File::create(dir.join("viper_vr_host.log")).ok();
     let _ = DIR.set(dir);
     let _ = LOG.set(Mutex::new(Log {
@@ -71,7 +77,10 @@ pub(crate) fn write(args: std::fmt::Arguments<'_>) {
     if let Some(f) = log.file.as_mut() {
         let _ = writeln!(f, "[{t:10.3}] {args}");
         if last {
-            let _ = writeln!(f, "[{t:10.3}] (log full: nothing more is written in this run)");
+            let _ = writeln!(
+                f,
+                "[{t:10.3}] (log full: nothing more is written in this run)"
+            );
         }
         let _ = f.flush();
     }

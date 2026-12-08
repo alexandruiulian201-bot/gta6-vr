@@ -131,10 +131,18 @@ impl State {
     /// The bytes that follow the aim only with a weapon in the hands, in the order of their
     /// addresses, without the ped object's own.
     fn candidates(&self) -> Result<Vec<Hit>, String> {
-        let armed = self.armed.as_ref().ok_or_else(|| String::from("no probe run with a weapon in the hands yet (Ctrl+Num4)"))?;
-        let unarmed = self.unarmed.as_ref().ok_or_else(|| String::from("no probe run with empty hands yet (Ctrl+Num4)"))?;
-        let mut out: Vec<Hit> =
-            armed.iter().filter(|h| h.kind != PED_KIND && !unarmed.iter().any(|u| u.addr == h.addr)).copied().collect();
+        let armed = self.armed.as_ref().ok_or_else(|| {
+            String::from("no probe run with a weapon in the hands yet (Ctrl+Num4)")
+        })?;
+        let unarmed = self
+            .unarmed
+            .as_ref()
+            .ok_or_else(|| String::from("no probe run with empty hands yet (Ctrl+Num4)"))?;
+        let mut out: Vec<Hit> = armed
+            .iter()
+            .filter(|h| h.kind != PED_KIND && !unarmed.iter().any(|u| u.addr == h.addr))
+            .copied()
+            .collect();
         out.sort_by_key(|h| h.addr);
         Ok(out)
     }
@@ -146,7 +154,12 @@ unsafe impl Sync for Slot {}
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-static RUN: Slot = Slot(UnsafeCell::new(State { run: None, armed: None, armed_runs: 0, unarmed: None }));
+static RUN: Slot = Slot(UnsafeCell::new(State {
+    run: None,
+    armed: None,
+    armed_runs: 0,
+    unarmed: None,
+}));
 
 /// Runs `f` on the state, unless another thread is in here.
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
@@ -163,7 +176,10 @@ pub(crate) fn readable(addr: usize, len: usize) -> bool {
     if !plausible(addr & !7) || len == 0 {
         return false;
     }
-    match (viper_rt::sys::query(addr), viper_rt::sys::query(addr + len - 1)) {
+    match (
+        viper_rt::sys::query(addr),
+        viper_rt::sys::query(addr + len - 1),
+    ) {
         (Some(a), Some(b)) => a.readable() && b.readable(),
         _ => false,
     }
@@ -171,14 +187,18 @@ pub(crate) fn readable(addr: usize, len: usize) -> bool {
 
 /// Whether eight bytes read as a pointer to memory of the game.
 fn pointer_like(v: u64) -> bool {
-    v >= 0x1_0000_0000 && plausible(v as usize & !7) && viper_rt::sys::query(v as usize).is_some_and(|r| r.readable())
+    v >= 0x1_0000_0000
+        && plausible(v as usize & !7)
+        && viper_rt::sys::query(v as usize).is_some_and(|r| r.readable())
 }
 
 /// The aligned eight bytes around byte `i` of a part that starts at `addr`, in `bytes` (the
 /// part's bytes), when the part holds all eight.
 fn word_around(addr: usize, bytes: &[u8], i: usize) -> Option<u64> {
     let start = ((addr + i) & !7).checked_sub(addr)?;
-    Some(u64::from_le_bytes(bytes.get(start..start + 8)?.try_into().ok()?))
+    Some(u64::from_le_bytes(
+        bytes.get(start..start + 8)?.try_into().ok()?,
+    ))
 }
 
 /// Where `ped`'s component of kind `kind` starts, when the ped has one and it holds at least
@@ -195,7 +215,13 @@ pub(crate) unsafe fn part(ped: usize, kind: u16, len: usize) -> Option<usize> {
     let kinds = rd::<u32>(base + KINDS_RVA as usize);
     let table = rd::<usize>(base + TABLE_RVA as usize);
     let manager = rd::<usize>(base + MANAGER_RVA as usize);
-    if id & CLASS_MASK != CLASS_PED || kinds == 0 || kinds > MAX_KINDS || kind as u32 >= kinds || !plausible(table & !7) || !plausible(manager) {
+    if id & CLASS_MASK != CLASS_PED
+        || kinds == 0
+        || kinds > MAX_KINDS
+        || kind as u32 >= kinds
+        || !plausible(table & !7)
+        || !plausible(manager)
+    {
         return None;
     }
     let k = kind as usize;
@@ -223,21 +249,29 @@ pub(crate) unsafe fn parts(ped: usize) -> Result<Vec<Part>, String> {
     }
     let id = viper_rt::engine::entity_id(ped);
     if id & CLASS_MASK != CLASS_PED {
-        return Err(alloc::format!("the ped's id {id:#x} is not of the ped class"));
+        return Err(alloc::format!(
+            "the ped's id {id:#x} is not of the ped class"
+        ));
     }
     let base = viper_rt::link::game_base();
     let kinds = rd::<u32>(base + KINDS_RVA as usize);
     let table = rd::<usize>(base + TABLE_RVA as usize);
     let manager = rd::<usize>(base + MANAGER_RVA as usize);
     if kinds == 0 || kinds > MAX_KINDS || !plausible(table & !7) || !plausible(manager) {
-        return Err(alloc::format!("component globals look wrong: kinds {kinds}, table {table:#x}, manager {manager:#x}"));
+        return Err(alloc::format!(
+            "component globals look wrong: kinds {kinds}, table {table:#x}, manager {manager:#x}"
+        ));
     }
     let row = table + (id & INDEX_MASK) as usize * kinds as usize * 2;
     if !readable(row, kinds as usize * 2) || !readable(manager, kinds as usize * 0x10) {
         return Err(String::from("the component table cannot be read"));
     }
     let mut out = Vec::new();
-    out.push(Part { kind: PED_KIND, addr: ped, len: PED_BYTES });
+    out.push(Part {
+        kind: PED_KIND,
+        addr: ped,
+        len: PED_BYTES,
+    });
     for k in 0..kinds as usize {
         let slot = rd::<u16>(row + k * 2);
         if slot == NO_SLOT {
@@ -250,7 +284,11 @@ pub(crate) unsafe fn parts(ped: usize) -> Result<Vec<Part>, String> {
         }
         let addr = array + slot as usize * size;
         if readable(addr, size) {
-            out.push(Part { kind: k as u16, addr, len: size });
+            out.push(Part {
+                kind: k as u16,
+                addr,
+                len: size,
+            });
         }
     }
     Ok(out)
@@ -288,13 +326,19 @@ impl Run {
             let steady = self.done.iter().all(|(_, s)| s[i]);
             let a = self.done[0].0[i];
             let b = self.done[1].0[i];
-            let same = self.done.iter().enumerate().all(|(k, (v, _))| v[i] == if k % 2 == 0 { a } else { b });
+            let same = self
+                .done
+                .iter()
+                .enumerate()
+                .all(|(k, (v, _))| v[i] == if k % 2 == 0 { a } else { b });
             if steady && same && a != b {
                 *h = true;
                 count += 1;
             }
         }
-        let unsteady = (0..n).filter(|&i| !self.done.iter().all(|(_, s)| s[i])).count();
+        let unsteady = (0..n)
+            .filter(|&i| !self.done.iter().all(|(_, s)| s[i]))
+            .count();
         self.lines.push(alloc::format!(
             "vr probe: {} parts, {} bytes; {} bytes moved within a state; {} bytes differ between not aiming and aiming:",
             self.parts.len(),
@@ -305,10 +349,22 @@ impl Run {
         let mut found = Vec::with_capacity(count);
         let mut at = 0;
         for p in &self.parts {
-            let (idle, aim) = (&self.done[0].0[at..at + p.len], &self.done[1].0[at..at + p.len]);
+            let (idle, aim) = (
+                &self.done[0].0[at..at + p.len],
+                &self.done[1].0[at..at + p.len],
+            );
             for i in (0..p.len).filter(|&i| hit[at + i]) {
-                let pointer = [idle, aim].iter().any(|b| word_around(p.addr, b, i).is_some_and(pointer_like));
-                found.push(Hit { kind: p.kind, off: i as u32, addr: p.addr + i, idle: idle[i], aim: aim[i], pointer });
+                let pointer = [idle, aim]
+                    .iter()
+                    .any(|b| word_around(p.addr, b, i).is_some_and(pointer_like));
+                found.push(Hit {
+                    kind: p.kind,
+                    off: i as u32,
+                    addr: p.addr + i,
+                    idle: idle[i],
+                    aim: aim[i],
+                    pointer,
+                });
             }
             at += p.len;
         }
@@ -329,7 +385,11 @@ impl Run {
                     i += 1;
                 }
                 if listed < MAX_LINES {
-                    let hex = |v: &[u8]| v.iter().map(|b| alloc::format!("{b:02x}")).collect::<String>();
+                    let hex = |v: &[u8]| {
+                        v.iter()
+                            .map(|b| alloc::format!("{b:02x}"))
+                            .collect::<String>()
+                    };
                     self.lines.push(alloc::format!(
                         "vr probe: k{}+{:#06x} len {}: {} -> {}",
                         p.kind,
@@ -344,7 +404,11 @@ impl Run {
             at += p.len;
         }
         if listed > MAX_LINES {
-            self.lines.push(alloc::format!("vr probe: {} runs of bytes in all, the first {} listed", listed, MAX_LINES));
+            self.lines.push(alloc::format!(
+                "vr probe: {} runs of bytes in all, the first {} listed",
+                listed,
+                MAX_LINES
+            ));
         }
         self.lines.push(String::from("vr probe: end"));
     }
@@ -357,7 +421,11 @@ impl Run {
             self.end("the game's window is not in front");
             return;
         }
-        if self.parts.first().is_some_and(|p| p.addr != viper_rt::engine::local_ped()) {
+        if self
+            .parts
+            .first()
+            .is_some_and(|p| p.addr != viper_rt::engine::local_ped())
+        {
             self.end("the player's ped changed");
             return;
         }
@@ -392,7 +460,10 @@ impl Run {
 
     fn end(&mut self, why: &str) {
         self.aim(false);
-        self.lines.push(alloc::format!("vr probe: stopped in state {}: {why}", self.state + 1));
+        self.lines.push(alloc::format!(
+            "vr probe: stopped in state {}: {why}",
+            self.state + 1
+        ));
         self.finished = true;
     }
 }
@@ -453,11 +524,16 @@ pub fn tick(now_us: u64) {
     with(|s| {
         let Some(run) = s.run.as_mut() else { return };
         run.step(now_us);
-        let Some(found) = run.found.take() else { return };
+        let Some(found) = run.found.take() else {
+            return;
+        };
         let (armed, n) = (run.armed, found.len());
         let kept = s.keep(armed, found);
         let line = if armed {
-            alloc::format!("vr probe: with a weapon: {n} bytes found, {kept} kept (found by all {} such runs)", s.armed_runs)
+            alloc::format!(
+                "vr probe: with a weapon: {n} bytes found, {kept} kept (found by all {} such runs)",
+                s.armed_runs
+            )
         } else {
             alloc::format!("vr probe: with empty hands: {n} bytes found, {kept} known to follow the aim button alone")
         };
@@ -477,7 +553,9 @@ pub fn candidates() -> Result<Vec<Hit>, String> {
 /// Lines for the log (at most `max` at a time), and whether the run is over and all was given.
 pub fn drain(max: usize) -> (Vec<String>, bool) {
     with(|s| {
-        let Some(run) = s.run.as_mut() else { return (Vec::new(), true) };
+        let Some(run) = s.run.as_mut() else {
+            return (Vec::new(), true);
+        };
         let n = run.lines.len().min(max);
         let lines: Vec<String> = run.lines.drain(..n).collect();
         let over = run.finished && run.lines.is_empty();
@@ -508,14 +586,21 @@ mod tests {
     fn run_of(states: &[(&[u8], &[bool])]) -> Run {
         let n = states[0].0.len();
         Run {
-            parts: alloc::vec![Part { kind: 7, addr: 0, len: n }],
+            parts: alloc::vec![Part {
+                kind: 7,
+                addr: 0,
+                len: n
+            }],
             total: n,
             state: STATES,
             due_us: 0,
             reads_left: 0,
             value: Vec::new(),
             steady: Vec::new(),
-            done: states.iter().map(|(v, s)| (v.to_vec(), s.to_vec())).collect(),
+            done: states
+                .iter()
+                .map(|(v, s)| (v.to_vec(), s.to_vec()))
+                .collect(),
             aiming: false,
             armed: true,
             found: None,
@@ -542,17 +627,44 @@ mod tests {
         assert_eq!(r.lines[2], "vr probe: k7+0x0004 len 2: 1020 -> 1121");
         assert_eq!(r.lines[3], "vr probe: end");
         let found = r.found.take().unwrap();
-        assert_eq!(found.iter().map(|h| (h.off, h.idle, h.aim)).collect::<Vec<_>>(), [(1, 0, 1), (4, 0x10, 0x11), (5, 0x20, 0x21)]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|h| (h.off, h.idle, h.aim))
+                .collect::<Vec<_>>(),
+            [(1, 0, 1), (4, 0x10, 0x11), (5, 0x20, 0x21)]
+        );
     }
 
     #[test]
     fn candidates_are_what_every_armed_run_found_and_no_unarmed_one() {
-        let hit = |addr: usize, aim: u8| Hit { kind: 7, off: addr as u32, addr, idle: 0, aim, pointer: false };
-        let mut s = State { run: None, armed: None, armed_runs: 0, unarmed: None };
+        let hit = |addr: usize, aim: u8| Hit {
+            kind: 7,
+            off: addr as u32,
+            addr,
+            idle: 0,
+            aim,
+            pointer: false,
+        };
+        let mut s = State {
+            run: None,
+            armed: None,
+            armed_runs: 0,
+            unarmed: None,
+        };
         assert!(s.candidates().is_err());
-        assert_eq!(s.keep(true, alloc::vec![hit(3, 1), hit(1, 1), hit(2, 1), hit(4, 1)]), 4);
+        assert_eq!(
+            s.keep(
+                true,
+                alloc::vec![hit(3, 1), hit(1, 1), hit(2, 1), hit(4, 1)]
+            ),
+            4
+        );
         // The second run with a weapon: 2 is missing and 4 has another value.
-        assert_eq!(s.keep(true, alloc::vec![hit(1, 1), hit(3, 1), hit(4, 9)]), 2);
+        assert_eq!(
+            s.keep(true, alloc::vec![hit(1, 1), hit(3, 1), hit(4, 9)]),
+            2
+        );
         assert!(s.candidates().is_err());
         assert_eq!(s.keep(false, alloc::vec![hit(3, 5)]), 1);
         assert_eq!(s.keep(false, alloc::vec![hit(3, 5), hit(8, 1)]), 2);
@@ -563,7 +675,10 @@ mod tests {
     fn the_word_around_a_byte_is_the_aligned_one() {
         let bytes: Vec<u8> = (0..24).collect();
         // The part starts 4 bytes into an aligned word: its bytes 4..12 are the next word.
-        assert_eq!(word_around(0x1004, &bytes, 5), Some(u64::from_le_bytes([4, 5, 6, 7, 8, 9, 10, 11])));
+        assert_eq!(
+            word_around(0x1004, &bytes, 5),
+            Some(u64::from_le_bytes([4, 5, 6, 7, 8, 9, 10, 11]))
+        );
         // Byte 2 lies in a word that starts before the part, byte 21 in one that ends after it.
         assert_eq!(word_around(0x1004, &bytes, 2), None);
         assert_eq!(word_around(0x1004, &bytes, 21), None);

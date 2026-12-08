@@ -29,7 +29,14 @@ pub struct Xform {
 }
 
 impl Xform {
-    pub const IDENTITY: Xform = Xform { q: [0.0, 0.0, 0.0, 1.0], t: Vec3 { x: 0.0, y: 0.0, z: 0.0 } };
+    pub const IDENTITY: Xform = Xform {
+        q: [0.0, 0.0, 0.0, 1.0],
+        t: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+    };
 
     /// `self` (the parent's place) followed by `child` (relative to the parent).
     pub fn then(self, child: Xform) -> Xform {
@@ -54,7 +61,13 @@ pub fn qmul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 pub fn rotate(q: [f32; 4], v: Vec3) -> Vec3 {
     // v + 2w (u x v) + 2 u x (u x v), u = (x, y, z)
     let u = Vec3::new(q[0], q[1], q[2]);
-    let cross = |a: Vec3, b: Vec3| Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    let cross = |a: Vec3, b: Vec3| {
+        Vec3::new(
+            a.y * b.z - a.z * b.y,
+            a.z * b.x - a.x * b.z,
+            a.x * b.y - a.y * b.x,
+        )
+    };
     let c = cross(u, v);
     v + c * (2.0 * q[3]) + cross(u, c) * 2.0
 }
@@ -85,7 +98,10 @@ pub fn chain(bone: usize, parent: impl Fn(usize) -> Option<i32>) -> Option<Vec<u
 }
 
 /// [`chain`], and the root's index.
-pub fn chain_and_root(bone: usize, parent: impl Fn(usize) -> Option<i32>) -> Option<(Vec<usize>, usize)> {
+pub fn chain_and_root(
+    bone: usize,
+    parent: impl Fn(usize) -> Option<i32>,
+) -> Option<(Vec<usize>, usize)> {
     let mut out = Vec::new();
     let mut i = bone;
     for _ in 0..64 {
@@ -220,30 +236,51 @@ impl Follower {
         }
         type GetSkeleton = extern "C" fn(usize) -> usize;
         // SAFETY: the site is verified by the patcher for this build; signature as documented.
-        let get: GetSkeleton = core::mem::transmute::<usize, GetSkeleton>(game_addr(g::CPED_GET_SKELETON.rva));
+        let get: GetSkeleton =
+            core::mem::transmute::<usize, GetSkeleton>(game_addr(g::CPED_GET_SKELETON.rva));
         let skel = get(ped);
         if !plausible(skel) {
             return Err("the player has no skeleton".into());
         }
-        if !self.bones.as_ref().is_some_and(|b| b.ped == ped && b.skel == skel) {
+        if !self
+            .bones
+            .as_ref()
+            .is_some_and(|b| b.ped == ped && b.skel == skel)
+        {
             self.bones = None;
             self.bones = Some(find(ped, skel)?);
         }
-        let b = self.bones.as_ref().ok_or_else(|| String::from("no skeleton"))?;
+        let b = self
+            .bones
+            .as_ref()
+            .ok_or_else(|| String::from("no skeleton"))?;
         let buffer: usize = rd(skel + nm::SKEL_BUFFER);
         if !plausible(buffer) {
             return Err("the skeleton's bone buffer is not a pointer".into());
         }
         let local = |i: usize| -> Option<Xform> {
             let at = buffer + i * nm::TRANSFORM_V_SIZE;
-            let q = normalized([rd::<f32>(at), rd::<f32>(at + 4), rd::<f32>(at + 8), rd::<f32>(at + 12)])?;
+            let q = normalized([
+                rd::<f32>(at),
+                rd::<f32>(at + 4),
+                rd::<f32>(at + 8),
+                rd::<f32>(at + 12),
+            ])?;
             let t = Vec3::new(rd::<f32>(at + 16), rd::<f32>(at + 20), rd::<f32>(at + 24));
             (t.is_finite() && t.length() < 2.0).then_some(Xform { q, t })
         };
         self.last_root = local(b.root);
-        let root = if self.with_root { self.last_root.unwrap_or(Xform::IDENTITY) } else { Xform::IDENTITY };
-        let head = place(root, &b.head_path, local).ok_or_else(|| String::from("a bone on the way to the head did not read as a transform"))?;
-        let pelvis = place(root, &b.pelvis_path, local).ok_or_else(|| String::from("a bone on the way to the pelvis did not read as a transform"))?;
+        let root = if self.with_root {
+            self.last_root.unwrap_or(Xform::IDENTITY)
+        } else {
+            Xform::IDENTITY
+        };
+        let head = place(root, &b.head_path, local).ok_or_else(|| {
+            String::from("a bone on the way to the head did not read as a transform")
+        })?;
+        let pelvis = place(root, &b.pelvis_path, local).ok_or_else(|| {
+            String::from("a bone on the way to the pelvis did not read as a transform")
+        })?;
         Ok((head, pelvis))
     }
 }
@@ -259,8 +296,10 @@ pub unsafe fn upper_arm_addr(ped: usize) -> Result<usize, String> {
     type GetSkeleton = extern "C" fn(usize) -> usize;
     type BoneIndex = extern "C" fn(usize, u32, *mut i32) -> bool;
     // SAFETY: verified sites; signatures as documented.
-    let get: GetSkeleton = core::mem::transmute::<usize, GetSkeleton>(game_addr(g::CPED_GET_SKELETON.rva));
-    let index: BoneIndex = core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
+    let get: GetSkeleton =
+        core::mem::transmute::<usize, GetSkeleton>(game_addr(g::CPED_GET_SKELETON.rva));
+    let index: BoneIndex =
+        core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
     let skel = get(ped);
     if !plausible(skel) {
         return Err("no skeleton".into());
@@ -282,7 +321,10 @@ pub(crate) fn readable(addr: usize, len: usize) -> bool {
     if !plausible(addr & !7) {
         return false;
     }
-    let (Some(a), Some(b)) = (viper_rt::sys::query(addr), viper_rt::sys::query(addr + len.max(1) - 1)) else {
+    let (Some(a), Some(b)) = (
+        viper_rt::sys::query(addr),
+        viper_rt::sys::query(addr + len.max(1) - 1),
+    ) else {
         return false;
     };
     a.readable() && b.readable()
@@ -305,9 +347,14 @@ unsafe fn bone_id(data: usize, i: usize) -> Option<u32> {
 unsafe fn find(ped: usize, skel: usize) -> Result<Bones, String> {
     type BoneIndex = extern "C" fn(usize, u32, *mut i32) -> bool;
     // SAFETY: verified site; signature as documented.
-    let index: BoneIndex = core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
+    let index: BoneIndex =
+        core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
     let (mut h, mut p) = (-1i32, -1i32);
-    if !index(skel, nm::BONE_HEAD, &mut h) || !index(skel, nm::BONE_PELVIS, &mut p) || !(0..1024).contains(&h) || !(0..1024).contains(&p) {
+    if !index(skel, nm::BONE_HEAD, &mut h)
+        || !index(skel, nm::BONE_PELVIS, &mut p)
+        || !(0..1024).contains(&h)
+        || !(0..1024).contains(&p)
+    {
         return Err("the head or pelvis bone is not in the skeleton".into());
     }
     let (head, pelvis) = (h as usize, p as usize);
@@ -315,7 +362,9 @@ unsafe fn find(ped: usize, skel: usize) -> Result<Bones, String> {
     // pointed to by one of them.
     let mut tried = String::new();
     for off in (0x00..0x40usize).step_by(8) {
-        let Some(first) = rd_ptr(skel + off).filter(|p| plausible(*p)) else { continue };
+        let Some(first) = rd_ptr(skel + off).filter(|p| plausible(*p)) else {
+            continue;
+        };
         let second = rd_ptr(first).unwrap_or(0);
         for (data, how) in [(first, "direct"), (second, "array")] {
             if !plausible(data) || !readable(data, nm::SKEL_DATA_NUM_BONES + 2) {
@@ -350,16 +399,26 @@ unsafe fn find(ped: usize, skel: usize) -> Result<Bones, String> {
                     if i >= count {
                         return None;
                     }
-                    let v = if size == 2 { i32::from(rd::<i16>(parents + 2 * i)) } else { rd::<i32>(parents + 4 * i) };
+                    let v = if size == 2 {
+                        i32::from(rd::<i16>(parents + 2 * i))
+                    } else {
+                        rd::<i32>(parents + 4 * i)
+                    };
                     (v >= -1 && (v as i64) < count as i64).then_some(v)
                 };
-                let (Some((head_path, root)), Some(pelvis_path)) = (chain_and_root(head, parent), chain(pelvis, parent)) else {
+                let (Some((head_path, root)), Some(pelvis_path)) =
+                    (chain_and_root(head, parent), chain(pelvis, parent))
+                else {
                     continue;
                 };
                 // The pelvis hangs from the root (directly or nearly) and the head is far down
                 // the tree: a short pelvis chain, a longer head chain through it or a sibling.
                 if head_path.len() < 4 || pelvis_path.is_empty() || pelvis_path.len() > 3 {
-                    tried.push_str(&format!(" (parents x{size}: chains {} and {})", head_path.len(), pelvis_path.len()));
+                    tried.push_str(&format!(
+                        " (parents x{size}: chains {} and {})",
+                        head_path.len(),
+                        pelvis_path.len()
+                    ));
                     continue;
                 }
                 return Ok(Bones {
@@ -397,7 +456,10 @@ mod tests {
     fn rotation_turns_x_into_y_about_z() {
         let h = libm::sqrtf(0.5);
         let q = [0.0, 0.0, h, h]; // 90 degrees about +z
-        assert!(close(rotate(q, Vec3::new(1.0, 0.0, 0.0)), Vec3::new(0.0, 1.0, 0.0)));
+        assert!(close(
+            rotate(q, Vec3::new(1.0, 0.0, 0.0)),
+            Vec3::new(0.0, 1.0, 0.0)
+        ));
     }
 
     #[test]
@@ -412,9 +474,18 @@ mod tests {
             Some(match i {
                 // The spine is turned 90 degrees about y: its +x is the body's -z... so its
                 // children go up along its -x... kept simple: the spine turns +x into +z.
-                2 => Xform { q: [0.0, -h, 0.0, h], t: Vec3::new(0.0, 0.0, 0.1) },
-                3 => Xform { q: [0.0, 0.0, 0.0, 1.0], t: Vec3::new(0.4, 0.0, 0.0) },
-                4 => Xform { q: [0.0, 0.0, 0.0, 1.0], t: Vec3::new(0.1, 0.0, 0.0) },
+                2 => Xform {
+                    q: [0.0, -h, 0.0, h],
+                    t: Vec3::new(0.0, 0.0, 0.1),
+                },
+                3 => Xform {
+                    q: [0.0, 0.0, 0.0, 1.0],
+                    t: Vec3::new(0.4, 0.0, 0.0),
+                },
+                4 => Xform {
+                    q: [0.0, 0.0, 0.0, 1.0],
+                    t: Vec3::new(0.1, 0.0, 0.0),
+                },
                 _ => Xform::IDENTITY,
             })
         };
@@ -427,22 +498,42 @@ mod tests {
     fn the_root_turns_and_moves_the_chain() {
         // A seated body: the root leans the chain back 90 degrees about x and lifts it 0.1.
         let h = libm::sqrtf(0.5);
-        let root = Xform { q: [h, 0.0, 0.0, h], t: Vec3::new(0.0, 0.0, 0.1) };
-        let up = |_: usize| Some(Xform { q: [0.0, 0.0, 0.0, 1.0], t: Vec3::new(0.0, 0.3, 0.0) });
+        let root = Xform {
+            q: [h, 0.0, 0.0, h],
+            t: Vec3::new(0.0, 0.0, 0.1),
+        };
+        let up = |_: usize| {
+            Some(Xform {
+                q: [0.0, 0.0, 0.0, 1.0],
+                t: Vec3::new(0.0, 0.3, 0.0),
+            })
+        };
         // Two bones of 0.3 along y, turned by the root onto z.
         let head = place(root, &[2, 1], up).unwrap();
         assert!(close(head, Vec3::new(0.0, 0.0, 0.7)), "{head:?}");
         let parents = [-1, 0, 1];
-        assert_eq!(chain_and_root(2, |i| parents.get(i).copied()), Some((alloc::vec![2, 1], 0)));
+        assert_eq!(
+            chain_and_root(2, |i| parents.get(i).copied()),
+            Some((alloc::vec![2, 1], 0))
+        );
     }
 
     #[test]
     fn a_rider_leaning_over_the_bars_stands() {
         // Read on a bike (2026-12-04): head far ahead of the pelvis and little above it.
-        assert!(standing(Vec3::new(0.02, 0.71, 0.35), Vec3::new(-0.01, 0.17, 0.12)));
-        assert!(standing(Vec3::new(0.00, 0.73, 0.23), Vec3::new(-0.01, 0.17, 0.12)));
+        assert!(standing(
+            Vec3::new(0.02, 0.71, 0.35),
+            Vec3::new(-0.01, 0.17, 0.12)
+        ));
+        assert!(standing(
+            Vec3::new(0.00, 0.73, 0.23),
+            Vec3::new(-0.01, 0.17, 0.12)
+        ));
         // Upside down or head under the pelvis: not a body.
-        assert!(!standing(Vec3::new(0.0, 0.3, -0.2), Vec3::new(0.0, 0.0, 0.1)));
+        assert!(!standing(
+            Vec3::new(0.0, 0.3, -0.2),
+            Vec3::new(0.0, 0.0, 0.1)
+        ));
     }
 
     #[test]

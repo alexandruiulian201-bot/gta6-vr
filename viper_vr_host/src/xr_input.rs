@@ -41,7 +41,10 @@ pub(super) struct Buzz {
 
 impl Buzz {
     pub(super) fn new() -> [Buzz; 2] {
-        [Buzz { amplitude: 0.0, at: Instant::now() }; 2]
+        [Buzz {
+            amplitude: 0.0,
+            at: Instant::now(),
+        }; 2]
     }
 }
 
@@ -52,7 +55,10 @@ static HAPTIC_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 
 unsafe fn path(api: &Api, text: &CStr) -> Result<xr::Path, String> {
     let mut p = xr::Path::NULL;
-    check(&format!("xrStringToPath({})", text.to_string_lossy()), (api.string_to_path)(api.instance, text.as_ptr(), &mut p))?;
+    check(
+        &format!("xrStringToPath({})", text.to_string_lossy()),
+        (api.string_to_path)(api.instance, text.as_ptr(), &mut p),
+    )?;
     Ok(p)
 }
 
@@ -67,7 +73,10 @@ impl Input {
             priority: 0,
         };
         let mut set = xr::ActionSet::NULL;
-        check("xrCreateActionSet", (api.create_action_set)(api.instance, &info, &mut set))?;
+        check(
+            "xrCreateActionSet",
+            (api.create_action_set)(api.instance, &info, &mut set),
+        )?;
         // From here a failure destroys the set (and its actions with it).
         let made = Self::fill(api, set);
         if made.is_err() {
@@ -77,19 +86,33 @@ impl Input {
     }
 
     unsafe fn fill(api: &Api, set: xr::ActionSet) -> Result<Input, String> {
-        let hands = [path(api, c"/user/hand/left")?, path(api, c"/user/hand/right")?];
-        let action = |name: &str, label: &str, kind: xr::ActionType, both: bool| -> Result<xr::Action, String> {
+        let hands = [
+            path(api, c"/user/hand/left")?,
+            path(api, c"/user/hand/right")?,
+        ];
+        let action = |name: &str,
+                      label: &str,
+                      kind: xr::ActionType,
+                      both: bool|
+         -> Result<xr::Action, String> {
             let info = xr::ActionCreateInfo {
                 ty: xr::StructureType::ACTION_CREATE_INFO,
                 next: std::ptr::null(),
                 action_name: fixed_name(name),
                 action_type: kind,
                 count_subaction_paths: if both { 2 } else { 0 },
-                subaction_paths: if both { hands.as_ptr() } else { std::ptr::null() },
+                subaction_paths: if both {
+                    hands.as_ptr()
+                } else {
+                    std::ptr::null()
+                },
                 localized_action_name: fixed_name(label),
             };
             let mut a = xr::Action::NULL;
-            check(&format!("xrCreateAction({name})"), (api.create_action)(set, &info, &mut a))?;
+            check(
+                &format!("xrCreateAction({name})"),
+                (api.create_action)(set, &info, &mut a),
+            )?;
             Ok(a)
         };
         let input = Input {
@@ -98,14 +121,29 @@ impl Input {
             stick: action("stick", "Palanca", xr::ActionType::VECTOR2F_INPUT, true)?,
             trigger: action("trigger", "Gatillo", xr::ActionType::FLOAT_INPUT, true)?,
             grip: action("grip", "Agarre", xr::ActionType::FLOAT_INPUT, true)?,
-            stick_click: action("stick_click", "Pulsar palanca", xr::ActionType::BOOLEAN_INPUT, true)?,
+            stick_click: action(
+                "stick_click",
+                "Pulsar palanca",
+                xr::ActionType::BOOLEAN_INPUT,
+                true,
+            )?,
             a: action("a", "A", xr::ActionType::BOOLEAN_INPUT, false)?,
             b: action("b", "B", xr::ActionType::BOOLEAN_INPUT, false)?,
             x: action("x", "X", xr::ActionType::BOOLEAN_INPUT, false)?,
             y: action("y", "Y", xr::ActionType::BOOLEAN_INPUT, false)?,
             menu: action("menu", "Menu", xr::ActionType::BOOLEAN_INPUT, false)?,
-            haptic: action("rumble", "Vibracion", xr::ActionType::VIBRATION_OUTPUT, true)?,
-            pose: action("hand_pose", "Posicion de la mano", xr::ActionType::POSE_INPUT, true)?,
+            haptic: action(
+                "rumble",
+                "Vibracion",
+                xr::ActionType::VIBRATION_OUTPUT,
+                true,
+            )?,
+            pose: action(
+                "hand_pose",
+                "Posicion de la mano",
+                xr::ActionType::POSE_INPUT,
+                true,
+            )?,
         };
         let mut bindings = Vec::new();
         for (action, binding) in [
@@ -116,7 +154,10 @@ impl Input {
             (input.grip, c"/user/hand/left/input/squeeze/value"),
             (input.grip, c"/user/hand/right/input/squeeze/value"),
             (input.stick_click, c"/user/hand/left/input/thumbstick/click"),
-            (input.stick_click, c"/user/hand/right/input/thumbstick/click"),
+            (
+                input.stick_click,
+                c"/user/hand/right/input/thumbstick/click",
+            ),
             (input.a, c"/user/hand/right/input/a/click"),
             (input.b, c"/user/hand/right/input/b/click"),
             (input.x, c"/user/hand/left/input/x/click"),
@@ -127,7 +168,10 @@ impl Input {
             (input.pose, c"/user/hand/left/input/grip/pose"),
             (input.pose, c"/user/hand/right/input/grip/pose"),
         ] {
-            bindings.push(xr::ActionSuggestedBinding { action, binding: path(api, binding)? });
+            bindings.push(xr::ActionSuggestedBinding {
+                action,
+                binding: path(api, binding)?,
+            });
         }
         let suggested = xr::InteractionProfileSuggestedBinding {
             ty: xr::StructureType::INTERACTION_PROFILE_SUGGESTED_BINDING,
@@ -155,12 +199,20 @@ impl Input {
             count_action_sets: 1,
             action_sets: &self.set,
         };
-        check("xrAttachSessionActionSets", (api.attach_session_action_sets)(session, &info)).map(|_| ())
+        check(
+            "xrAttachSessionActionSets",
+            (api.attach_session_action_sets)(session, &info),
+        )
+        .map(|_| ())
     }
 
     /// A space per hand (left, right) that follows the controller's grip, for this session. The
     /// session destroys them with itself; [`destroy_space`](Api) may do it sooner.
-    pub(super) unsafe fn spaces(&self, api: &Api, session: xr::Session) -> Result<[xr::Space; 2], String> {
+    pub(super) unsafe fn spaces(
+        &self,
+        api: &Api,
+        session: xr::Session,
+    ) -> Result<[xr::Space; 2], String> {
         let mut out = [xr::Space::NULL; 2];
         for (i, hand) in self.hands.iter().enumerate() {
             let info = xr::ActionSpaceCreateInfo {
@@ -170,7 +222,10 @@ impl Input {
                 subaction_path: *hand,
                 pose_in_action_space: super::IDENTITY,
             };
-            if let Err(e) = check("xrCreateActionSpace", (api.create_action_space)(session, &info, &mut out[i])) {
+            if let Err(e) = check(
+                "xrCreateActionSpace",
+                (api.create_action_space)(session, &info, &mut out[i]),
+            ) {
                 for space in out {
                     if space != xr::Space::NULL {
                         (api.destroy_space)(space);
@@ -184,7 +239,13 @@ impl Input {
 
     /// Where the two controllers are at `time`, in `base` (after [`Input::read`] in the same
     /// frame). A hand the runtime cannot place has no flags.
-    pub(super) unsafe fn locate(&self, api: &Api, spaces: &[xr::Space; 2], base: xr::Space, time: xr::Time) -> [crate::shm::Hand; 2] {
+    pub(super) unsafe fn locate(
+        &self,
+        api: &Api,
+        spaces: &[xr::Space; 2],
+        base: xr::Space,
+        time: xr::Time,
+    ) -> [crate::shm::Hand; 2] {
         use crate::shm::{Hand, HAND_ORIENTATION, HAND_POSITION, HAND_TRACKED};
         let mut out = [Hand::default(); 2];
         for (i, space) in spaces.iter().enumerate() {
@@ -200,8 +261,10 @@ impl Input {
             let flags = location.location_flags.into_raw();
             let has = |f: xr::SpaceLocationFlags| flags & f.into_raw() != 0;
             let pose = super::from_xr(location.pose);
-            let oriented = has(xr::SpaceLocationFlags::ORIENTATION_VALID) && crate::math::is_unit(pose.q);
-            let placed = has(xr::SpaceLocationFlags::POSITION_VALID) && pose.p.iter().all(|v| v.is_finite());
+            let oriented =
+                has(xr::SpaceLocationFlags::ORIENTATION_VALID) && crate::math::is_unit(pose.q);
+            let placed =
+                has(xr::SpaceLocationFlags::POSITION_VALID) && pose.p.iter().all(|v| v.is_finite());
             if !oriented {
                 continue;
             }
@@ -209,10 +272,18 @@ impl Input {
             if placed {
                 f |= HAND_POSITION;
             }
-            if has(xr::SpaceLocationFlags::ORIENTATION_TRACKED) && has(xr::SpaceLocationFlags::POSITION_TRACKED) {
+            if has(xr::SpaceLocationFlags::ORIENTATION_TRACKED)
+                && has(xr::SpaceLocationFlags::POSITION_TRACKED)
+            {
                 f |= HAND_TRACKED;
             }
-            out[i] = Hand { flags: f, orient: pose.q, pos: if placed { pose.p } else { [0.0; 3] }, trigger: 0.0, grip: 0.0 };
+            out[i] = Hand {
+                flags: f,
+                orient: pose.q,
+                pos: if placed { pose.p } else { [0.0; 3] },
+                trigger: 0.0,
+                grip: 0.0,
+            };
         }
         out
     }
@@ -224,12 +295,23 @@ impl Input {
             next: std::ptr::null_mut(),
             interaction_profile: xr::Path::NULL,
         };
-        if (api.get_current_interaction_profile)(session, self.hands[0], &mut state).into_raw() < 0 || state.interaction_profile == xr::Path::NULL {
+        if (api.get_current_interaction_profile)(session, self.hands[0], &mut state).into_raw() < 0
+            || state.interaction_profile == xr::Path::NULL
+        {
             return String::new();
         }
         let mut buf = [0 as std::ffi::c_char; xr::MAX_PATH_LENGTH];
         let mut n = 0u32;
-        if (api.path_to_string)(api.instance, state.interaction_profile, buf.len() as u32, &mut n, buf.as_mut_ptr()).into_raw() < 0 {
+        if (api.path_to_string)(
+            api.instance,
+            state.interaction_profile,
+            buf.len() as u32,
+            &mut n,
+            buf.as_mut_ptr(),
+        )
+        .into_raw()
+            < 0
+        {
             return "?".into();
         }
         super::c_name(&buf)
@@ -237,7 +319,11 @@ impl Input {
 
     /// What the controllers say now; `None` while the runtime gives them to no one (the session
     /// is not in front, or the controllers are off). Call once per frame, focused or not.
-    pub(super) unsafe fn read(&self, api: &Api, session: xr::Session) -> Result<Option<Touch>, String> {
+    pub(super) unsafe fn read(
+        &self,
+        api: &Api,
+        session: xr::Session,
+    ) -> Result<Option<Touch>, String> {
         let active = xr::ActiveActionSet {
             action_set: self.set,
             subaction_path: xr::Path::NULL,
@@ -248,7 +334,9 @@ impl Input {
             count_active_action_sets: 1,
             active_action_sets: &active,
         };
-        if check("xrSyncActions", (api.sync_actions)(session, &info))? == xr::Result::SESSION_NOT_FOCUSED {
+        if check("xrSyncActions", (api.sync_actions)(session, &info))?
+            == xr::Result::SESSION_NOT_FOCUSED
+        {
             return Ok(None);
         }
         let get = |action: xr::Action, hand: xr::Path| xr::ActionStateGetInfo {
@@ -267,7 +355,10 @@ impl Input {
                 last_change_time: xr::Time::from_nanos(0),
                 is_active: xr::FALSE,
             };
-            check("xrGetActionStateBoolean", (api.get_action_state_boolean)(session, &get(action, hand), &mut s))?;
+            check(
+                "xrGetActionStateBoolean",
+                (api.get_action_state_boolean)(session, &get(action, hand), &mut s),
+            )?;
             any |= bool::from(s.is_active);
             Ok(bool::from(s.is_active) && bool::from(s.current_state))
         };
@@ -280,7 +371,10 @@ impl Input {
             boolean(self.y, none)?,
             boolean(self.menu, none)?,
         );
-        let (left_click, right_click) = (boolean(self.stick_click, left)?, boolean(self.stick_click, right)?);
+        let (left_click, right_click) = (
+            boolean(self.stick_click, left)?,
+            boolean(self.stick_click, right)?,
+        );
         let mut float = |action: xr::Action, hand: xr::Path| -> Result<f32, String> {
             let mut s = xr::ActionStateFloat {
                 ty: xr::StructureType::ACTION_STATE_FLOAT,
@@ -290,11 +384,19 @@ impl Input {
                 last_change_time: xr::Time::from_nanos(0),
                 is_active: xr::FALSE,
             };
-            check("xrGetActionStateFloat", (api.get_action_state_float)(session, &get(action, hand), &mut s))?;
+            check(
+                "xrGetActionStateFloat",
+                (api.get_action_state_float)(session, &get(action, hand), &mut s),
+            )?;
             any |= bool::from(s.is_active);
-            Ok(if bool::from(s.is_active) { s.current_state } else { 0.0 })
+            Ok(if bool::from(s.is_active) {
+                s.current_state
+            } else {
+                0.0
+            })
         };
-        let (left_trigger, right_trigger) = (float(self.trigger, left)?, float(self.trigger, right)?);
+        let (left_trigger, right_trigger) =
+            (float(self.trigger, left)?, float(self.trigger, right)?);
         let (left_grip, right_grip) = (float(self.grip, left)?, float(self.grip, right)?);
         let mut vector = |hand: xr::Path| -> Result<[f32; 2], String> {
             let mut s = xr::ActionStateVector2f {
@@ -305,9 +407,16 @@ impl Input {
                 last_change_time: xr::Time::from_nanos(0),
                 is_active: xr::FALSE,
             };
-            check("xrGetActionStateVector2f", (api.get_action_state_vector2f)(session, &get(self.stick, hand), &mut s))?;
+            check(
+                "xrGetActionStateVector2f",
+                (api.get_action_state_vector2f)(session, &get(self.stick, hand), &mut s),
+            )?;
             any |= bool::from(s.is_active);
-            Ok(if bool::from(s.is_active) { [s.current_state.x, s.current_state.y] } else { [0.0; 2] })
+            Ok(if bool::from(s.is_active) {
+                [s.current_state.x, s.current_state.y]
+            } else {
+                [0.0; 2]
+            })
         };
         let (left_stick, right_stick) = (vector(left)?, vector(right)?);
         Ok(any.then_some(Touch {
@@ -329,10 +438,20 @@ impl Input {
 
     /// Plays `strength` (0 to 1, left hand then right) on the controllers. Failures are ignored:
     /// a rumble that does not happen breaks nothing.
-    pub(super) unsafe fn vibrate(&self, api: &Api, session: xr::Session, strength: [f32; 2], sent: &mut [Buzz; 2]) {
+    pub(super) unsafe fn vibrate(
+        &self,
+        api: &Api,
+        session: xr::Session,
+        strength: [f32; 2],
+        sent: &mut [Buzz; 2],
+    ) {
         let now = Instant::now();
         for (i, hand) in self.hands.iter().enumerate() {
-            let amplitude = if strength[i].is_finite() { strength[i].clamp(0.0, 1.0) } else { 0.0 };
+            let amplitude = if strength[i].is_finite() {
+                strength[i].clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let info = xr::HapticActionInfo {
                 ty: xr::StructureType::HAPTIC_ACTION_INFO,
                 next: std::ptr::null(),
@@ -343,11 +462,15 @@ impl Input {
             if amplitude < 0.02 {
                 if last.amplitude > 0.0 {
                     (api.stop_haptic_feedback)(session, &info);
-                    sent[i] = Buzz { amplitude: 0.0, at: now };
+                    sent[i] = Buzz {
+                        amplitude: 0.0,
+                        at: now,
+                    };
                 }
                 continue;
             }
-            if (amplitude - last.amplitude).abs() < 0.03 && now.duration_since(last.at) < BUZZ_AGAIN {
+            if (amplitude - last.amplitude).abs() < 0.03 && now.duration_since(last.at) < BUZZ_AGAIN
+            {
                 continue;
             }
             let buzz = xr::HapticVibration {
@@ -357,7 +480,11 @@ impl Input {
                 frequency: xr::FREQUENCY_UNSPECIFIED,
                 amplitude,
             };
-            let r = (api.apply_haptic_feedback)(session, &info, (&buzz as *const xr::HapticVibration).cast());
+            let r = (api.apply_haptic_feedback)(
+                session,
+                &info,
+                (&buzz as *const xr::HapticVibration).cast(),
+            );
             if r.into_raw() < 0 && !HAPTIC_FAILED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 log!("headset: xrApplyHapticFeedback: {r:?} (said once: the controllers will not rumble)");
             }

@@ -31,7 +31,7 @@ const CONTINUE_SEARCH: i32 = 0;
 const CONTEXT_DEBUG_REGISTERS: u32 = 0x0010_0010;
 const TH32CS_SNAPTHREAD: u32 = 4;
 const THREAD_ACCESS: u32 = 0x0002 | 0x0008 | 0x0010; // suspend/resume, get, set context
-// CONTEXT (x64) offsets.
+                                                     // CONTEXT (x64) offsets.
 const CTX_FLAGS: usize = 0x30;
 const CTX_DR0: usize = 0x48;
 const CTX_DR1: usize = 0x50;
@@ -73,7 +73,10 @@ struct ExceptionPointers {
 
 fn proc(name: &str) -> Option<*const c_void> {
     // SAFETY: resolving an export by name.
-    unsafe { viper::host::resolve_proc("kernel32.dll", name).or_else(|| viper::host::resolve_proc("kernelbase.dll", name)) }
+    unsafe {
+        viper::host::resolve_proc("kernel32.dll", name)
+            .or_else(|| viper::host::resolve_proc("kernelbase.dll", name))
+    }
 }
 
 fn note(rip: usize, kind: u32) {
@@ -155,8 +158,13 @@ pub unsafe fn set(addr: Option<usize>) -> Result<u32, String> {
     HITS.store(0, Ordering::Relaxed);
     LOST.store(0, Ordering::Relaxed);
     if HANDLER.load(Ordering::Acquire) == 0 {
-        type AddVeh = unsafe extern "system" fn(u32, unsafe extern "system" fn(*mut ExceptionPointers) -> i32) -> *mut c_void;
-        let add: AddVeh = core::mem::transmute(proc("AddVectoredExceptionHandler").ok_or("AddVectoredExceptionHandler not found")?);
+        type AddVeh = unsafe extern "system" fn(
+            u32,
+            unsafe extern "system" fn(*mut ExceptionPointers) -> i32,
+        ) -> *mut c_void;
+        let add: AddVeh = core::mem::transmute(
+            proc("AddVectoredExceptionHandler").ok_or("AddVectoredExceptionHandler not found")?,
+        );
         let h = add(1, handler);
         if h.is_null() {
             return Err("AddVectoredExceptionHandler failed".into());
@@ -180,11 +188,15 @@ pub unsafe fn unload() -> Option<String> {
     let h = HANDLER.swap(0, Ordering::AcqRel);
     if h != 0 {
         if let Some(remove) = proc("RemoveVectoredExceptionHandler") {
-            let remove: unsafe extern "system" fn(*mut c_void) -> u32 = core::mem::transmute(remove);
+            let remove: unsafe extern "system" fn(*mut c_void) -> u32 =
+                core::mem::transmute(remove);
             remove(h as *mut c_void);
         }
     }
-    Some(format!("watch cleared on unload ({r:?} threads; {} disarmed by the handler)", HEALED.load(Ordering::Relaxed)))
+    Some(format!(
+        "watch cleared on unload ({r:?} threads; {} disarmed by the handler)",
+        HEALED.load(Ordering::Relaxed)
+    ))
 }
 
 /// One walk over the process's threads: the breakpoints on (`Some`, every thread but this one)
@@ -215,7 +227,15 @@ unsafe fn pass(addr: Option<usize>) -> Result<u32, String> {
     if snap.is_null() || snap as isize == -1 {
         return Err("no thread snapshot".into());
     }
-    let mut e = ThreadEntry { size: core::mem::size_of::<ThreadEntry>() as u32, usage: 0, thread: 0, process: 0, base_pri: 0, delta_pri: 0, flags: 0 };
+    let mut e = ThreadEntry {
+        size: core::mem::size_of::<ThreadEntry>() as u32,
+        usage: 0,
+        thread: 0,
+        process: 0,
+        base_pri: 0,
+        delta_pri: 0,
+        flags: 0,
+    };
     let mut changed = 0u32;
     let mut ok = first(snap, &mut e);
     while ok != 0 {
@@ -226,7 +246,8 @@ unsafe fn pass(addr: Option<usize>) -> Result<u32, String> {
             if !h.is_null() {
                 if own || suspend(h) != u32::MAX {
                     let mut c = Context([0; 1232]);
-                    (c.0.as_mut_ptr().add(CTX_FLAGS) as *mut u32).write_unaligned(CONTEXT_DEBUG_REGISTERS);
+                    (c.0.as_mut_ptr().add(CTX_FLAGS) as *mut u32)
+                        .write_unaligned(CONTEXT_DEBUG_REGISTERS);
                     if get(h, &mut c) != 0 {
                         let p = c.0.as_mut_ptr();
                         let mut dr7 = (p.add(CTX_DR7) as *const u64).read_unaligned();
@@ -236,7 +257,12 @@ unsafe fn pass(addr: Option<usize>) -> Result<u32, String> {
                             (p.add(CTX_DR0) as *mut u64).write_unaligned(a as u64);
                             (p.add(CTX_DR1) as *mut u64).write_unaligned(a as u64);
                             // Dr0: write, 4 bytes; Dr1: read or write, 4 bytes.
-                            dr7 |= 1 | (1 << 2) | (0b01 << 16) | (0b11 << 18) | (0b11 << 20) | (0b11 << 22);
+                            dr7 |= 1
+                                | (1 << 2)
+                                | (0b01 << 16)
+                                | (0b11 << 18)
+                                | (0b11 << 20)
+                                | (0b11 << 22);
                         } else {
                             (p.add(CTX_DR0) as *mut u64).write_unaligned(0);
                             (p.add(CTX_DR1) as *mut u64).write_unaligned(0);
@@ -264,14 +290,34 @@ pub fn report(game_base: usize) -> String {
     let mut rows: alloc::vec::Vec<(u32, usize, u32)> = (0..SLOTS)
         .filter_map(|i| {
             let k = KEYS[i].load(Ordering::Relaxed);
-            (k != 0).then(|| (COUNTS[i].load(Ordering::Relaxed), k / 2, KINDS[i].load(Ordering::Relaxed)))
+            (k != 0).then(|| {
+                (
+                    COUNTS[i].load(Ordering::Relaxed),
+                    k / 2,
+                    KINDS[i].load(Ordering::Relaxed),
+                )
+            })
         })
         .collect();
     rows.sort_by_key(|r| core::cmp::Reverse(r.0));
-    let mut s = format!("hits {} (not kept {}; threads disarmed late {})", HITS.load(Ordering::Relaxed), LOST.load(Ordering::Relaxed), HEALED.load(Ordering::Relaxed));
+    let mut s = format!(
+        "hits {} (not kept {}; threads disarmed late {})",
+        HITS.load(Ordering::Relaxed),
+        LOST.load(Ordering::Relaxed),
+        HEALED.load(Ordering::Relaxed)
+    );
     for (n, rip, kind) in rows {
-        let at = if rip >= game_base && rip < game_base + 0x1000_0000 { format!("game+{:#x}", rip - game_base) } else { format!("{rip:#x}") };
-        s.push_str(&format!(" | {} {} x{}", if kind == 1 { "write" } else { "read" }, at, n));
+        let at = if rip >= game_base && rip < game_base + 0x1000_0000 {
+            format!("game+{:#x}", rip - game_base)
+        } else {
+            format!("{rip:#x}")
+        };
+        s.push_str(&format!(
+            " | {} {} x{}",
+            if kind == 1 { "write" } else { "read" },
+            at,
+            n
+        ));
     }
     s
 }

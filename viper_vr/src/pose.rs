@@ -118,7 +118,9 @@ pub const POSE_RVA: u32 = 0x04DA_5740;
 pub const MODEL_RVA: u32 = 0x006E_9390;
 /// Its first instructions (push rbp, r15, r14, r13, r12, rsi, rdi, rbx; sub rsp, 0x58): whole,
 /// nothing that depends on where they run.
-const MODEL_CODE: [u8; 16] = [0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58];
+const MODEL_CODE: [u8; 16] = [
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58,
+];
 /// In the model function's context (built by game+0x4e2ab00): what holds the bones' places in
 /// the frame (the pose function's third argument is this + [`MAP_IN_HOLDER`]), and the skeleton.
 const CTX_MAP_HOLDER: usize = 0x0;
@@ -142,14 +144,19 @@ pub const MODEL_SKIP: u32 = 2;
 pub const VECTOR_RVA: u32 = 0x02C2_C920;
 /// Its first instructions (push r15, r14, r13, r12, rsi, rdi, rbp, rbx; mov eax, 0x13f8): whole,
 /// nothing that depends on where they run (the call that follows stays where it is).
-const VECTOR_CODE: [u8; 17] = [0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0xB8, 0xF8, 0x13, 0x00, 0x00];
+const VECTOR_CODE: [u8; 17] = [
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0xB8, 0xF8, 0x13, 0x00,
+    0x00,
+];
 /// The function that keeps, for each weapon and frame, where its muzzle is and how it is turned
 /// in the world (from the weapon's own skeleton): the shots "from the gun" and what lets the
 /// game fire read that record.
 pub const RECORD_RVA: u32 = 0x0504_EED0;
 /// Its first instructions (push r15, r14, rsi, rdi, rbp, rbx; sub rsp, 0xa8): whole, nothing
 /// that depends on where they run.
-const RECORD_CODE: [u8; 15] = [0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0xA8, 0x00, 0x00, 0x00];
+const RECORD_CODE: [u8; 15] = [
+    0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0xA8, 0x00, 0x00, 0x00,
+];
 /// In a weapon: the record's turn (four floats), its place (three floats and two cells of 32 m)
 /// and whether it holds.
 const REC_TURN: usize = 0xC40;
@@ -176,7 +183,10 @@ const ENTITY_PLACE: usize = 0x70;
 /// A gun's line starts this near the hand that holds it, or the hand is not the one it rides.
 const HAND_TO_MUZZLE_M: f32 = 0.45;
 /// Its first instructions (push r15..rbx; sub rsp, 0x128): whole, no RIP-relative addressing.
-const PROLOGUE: [u8; 19] = [0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x28, 0x01, 0x00, 0x00];
+const PROLOGUE: [u8; 19] = [
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x28,
+    0x01, 0x00, 0x00,
+];
 /// The mark at the end of our page, to find it again after a reload.
 const MARK: u64 = u64::from_le_bytes(*b"VRARM01\0");
 const PAGE: usize = 0x1000;
@@ -281,7 +291,11 @@ unsafe impl<T: Copy> Sync for Seq<T> {}
 
 impl<T: Copy> Seq<T> {
     const fn new(value: T) -> Self {
-        Self { seq: AtomicU32::new(0), writing: AtomicBool::new(false), value: UnsafeCell::new(value) }
+        Self {
+            seq: AtomicU32::new(0),
+            writing: AtomicBool::new(false),
+            value: UnsafeCell::new(value),
+        }
     }
 
     fn write(&self, v: T) {
@@ -324,7 +338,10 @@ unsafe impl<T> Sync for Locked<T> {}
 
 impl<T> Locked<T> {
     const fn new(value: T) -> Self {
-        Self { busy: AtomicBool::new(false), value: UnsafeCell::new(value) }
+        Self {
+            busy: AtomicBool::new(false),
+            value: UnsafeCell::new(value),
+        }
     }
 
     /// Runs `f` on the value if nobody else is at it (asking up to `tries` times).
@@ -390,7 +407,18 @@ impl Track {
         dead: [0; TRACK_BONES],
         end0: [[0.0; 3]; SEGS],
         swing: [0.0; SEGS],
-        pairs: [[Pair { looks: 0, c0: [0.0; 3], q0: [0.0; 4], m0: [0.0; 3], s0: [0.0; 4], dev: 0.0, rdev: 0.0, moved: 0.0, turn: 0.0, d: 0.0 }; SEGS]; TRACK_BONES],
+        pairs: [[Pair {
+            looks: 0,
+            c0: [0.0; 3],
+            q0: [0.0; 4],
+            m0: [0.0; 3],
+            s0: [0.0; 4],
+            dev: 0.0,
+            rdev: 0.0,
+            moved: 0.0,
+            turn: 0.0,
+            d: 0.0,
+        }; SEGS]; TRACK_BONES],
     };
 }
 
@@ -487,8 +515,21 @@ struct Goals {
     thumb: [[f32; 3]; 2],
 }
 
-static RIG: Seq<Rig> = Seq::new(Rig { skel: 0, head: 0, arms: [Arm::NONE; 2], bones: 0 });
-static GOALS: Seq<Goals> = Seq::new(Goals { mode: OFF, time_us: 0, on: [0; 2], at: [[0.0; 3]; 2], turn: [0; 2], along: [[0.0; 3]; 2], thumb: [[0.0; 3]; 2] });
+static RIG: Seq<Rig> = Seq::new(Rig {
+    skel: 0,
+    head: 0,
+    arms: [Arm::NONE; 2],
+    bones: 0,
+});
+static GOALS: Seq<Goals> = Seq::new(Goals {
+    mode: OFF,
+    time_us: 0,
+    on: [0; 2],
+    at: [[0.0; 3]; 2],
+    turn: [0; 2],
+    along: [[0.0; 3]; 2],
+    thumb: [[0.0; 3]; 2],
+});
 /// The skeleton to pose (the player's), 0 for none: the detour's first, cheap test.
 static SKEL: AtomicUsize = AtomicUsize::new(0);
 /// Our page and the original function (trampoline).
@@ -565,21 +606,43 @@ static O_ARMS: [AtomicU32; MAX_OTHERS] = [const { AtomicU32::new(0) }; MAX_OTHER
 static O_LOST: AtomicU32 = AtomicU32::new(0);
 /// The player's body bones (objects' places) as the game posed them at the last call, before
 /// this detour wrote; and per hand its own directions (fingers, thumb's side) and whether told.
-static MINE_AT: Seq<Kept> = Seq::new(Kept { have: 0, at: [[0.0; 3]; KEPT], axes: [[0.0; 6]; 2], axes_ok: [0; 2] });
+static MINE_AT: Seq<Kept> = Seq::new(Kept {
+    have: 0,
+    at: [[0.0; 3]; KEPT],
+    axes: [[0.0; 6]; 2],
+    axes_ok: [0; 2],
+});
 /// The bones that follow the game's arms turn with them (1) or are only told in the log (0).
 static FOLLOW: AtomicU32 = AtomicU32::new(1);
 /// What the looks have gathered ([`follow_step`]), and the bones found to follow.
 static TRACK: Locked<Track> = Locked::new(Track::NEW);
-static EXTRA: Seq<Extra> = Seq::new(Extra { skel: 0, bones: 0, n: 0, direct: 0, bone: [0; MAX_EXTRA], seg: [0; MAX_EXTRA] });
+static EXTRA: Seq<Extra> = Seq::new(Extra {
+    skel: 0,
+    bones: 0,
+    n: 0,
+    direct: 0,
+    bone: [0; MAX_EXTRA],
+    seg: [0; MAX_EXTRA],
+});
 /// Bones turned for following an arm at the last call that wrote.
 static FOLLOWED: AtomicU32 = AtomicU32::new(0);
 /// The detour of the model function, what it does for the player ([`MODEL_FEED`]...), and
 /// whether it may be put in at all (the setting `arm_model = off` says no).
-static MODEL: Relay = Relay::new(MODEL_RVA, &MODEL_CODE, Moved::AsIs, u64::from_le_bytes(*b"VRMODL1\0"));
+static MODEL: Relay = Relay::new(
+    MODEL_RVA,
+    &MODEL_CODE,
+    Moved::AsIs,
+    u64::from_le_bytes(*b"VRMODL1\0"),
+);
 static MODEL_MODE: AtomicU32 = AtomicU32::new(MODEL_FEED);
 static MODEL_ALLOWED: AtomicU32 = AtomicU32::new(1);
 /// The arm bones' turns below their parents as the last pose call left them, for the model.
-static FEED: Seq<Feed> = Seq::new(Feed { time_us: 0, on: [0; 2], bone: [[0; 3]; 2], q: [[[0.0; 4]; 3]; 2] });
+static FEED: Seq<Feed> = Seq::new(Feed {
+    time_us: 0,
+    on: [0; 2],
+    bone: [[0; 3]; 2],
+    q: [[[0.0; 4]; 3]; 2],
+});
 /// What the model's detour changed in the frame, to put back before the pose function reads it.
 static SAVED: Seq<Saved> = Seq::new(Saved::NONE);
 /// Model calls for the player; those that wrote the arm into the frame; those that found it
@@ -598,9 +661,19 @@ static M_OTHER_FRAME: AtomicU32 = AtomicU32::new(0);
 static M_ITEMS: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 /// The detour of the function that says where a shot goes, whether the player's shots are
 /// taken from the gun in the hand (the setting `hand_aim`, and its key), and the player's ped.
-static VECTOR: Relay = Relay::new(VECTOR_RVA, &VECTOR_CODE, Moved::AsIs, u64::from_le_bytes(*b"VRAIMV1\0"));
+static VECTOR: Relay = Relay::new(
+    VECTOR_RVA,
+    &VECTOR_CODE,
+    Moved::AsIs,
+    u64::from_le_bytes(*b"VRAIMV1\0"),
+);
 static HAND_AIM: AtomicU32 = AtomicU32::new(1);
-static RECORD: Relay = Relay::new(RECORD_RVA, &RECORD_CODE, Moved::AsIs, u64::from_le_bytes(*b"VRMUZL1\0"));
+static RECORD: Relay = Relay::new(
+    RECORD_RVA,
+    &RECORD_CODE,
+    Moved::AsIs,
+    u64::from_le_bytes(*b"VRMUZL1\0"),
+);
 static RECORD_MODE: AtomicU32 = AtomicU32::new(RECORD_FAKE);
 /// Records written by the player's hands, and those made as the game wants them.
 static R_NEAR: AtomicU32 = AtomicU32::new(0);
@@ -608,7 +681,14 @@ static R_FAKED: AtomicU32 = AtomicU32::new(0);
 /// Shots given the gun's real line (kept before the record was changed).
 static V_REAL: AtomicU32 = AtomicU32::new(0);
 static R_STATS: Seq<RecStats> = Seq::new(RecStats::NONE);
-static REAL: Seq<Real> = Seq::new(Real { time_us: 0, start: [0.0; 3], dir: [0.0; 3], entity: 0, off: [0.0; 3], fwd: [0.0; 3] });
+static REAL: Seq<Real> = Seq::new(Real {
+    time_us: 0,
+    start: [0.0; 3],
+    dir: [0.0; 3],
+    entity: 0,
+    off: [0.0; 3],
+    fwd: [0.0; 3],
+});
 static PLAYER: AtomicUsize = AtomicUsize::new(0);
 /// Shots asked for: all; the player's; those taken from the gun; those that had the flag
 /// already; those with the right arm not posed here; those the game gave no line for. Then the
@@ -630,14 +710,27 @@ static V_FAR: AtomicU32 = AtomicU32::new(0);
 /// Shots left as the game gave them: no fresh hands, or the ped's axes made no sense.
 static V_NO_HANDS: AtomicU32 = AtomicU32::new(0);
 /// The right hand at the last pose call that wrote it: see [`Hands`].
-static HANDS: Seq<Hands> = Seq::new(Hands { time_us: 0, game: [0.0; 7], mine: [0.0; 7] });
+static HANDS: Seq<Hands> = Seq::new(Hands {
+    time_us: 0,
+    game: [0.0; 7],
+    mine: [0.0; 7],
+});
 /// The last shot of the player's that was taken from the gun: see [`Shot`].
 static SHOT_SERIAL: AtomicU32 = AtomicU32::new(0);
 /// The last shot the log was told about ([`shot_line`]).
 static SHOT_TOLD: AtomicU32 = AtomicU32::new(0);
 static SHOT: Seq<Shot> = Seq::new(Shot::NONE);
 /// What the first call that wrote saw (for the log): see [`Seen`].
-static SEEN: Seq<Seen> = Seq::new(Seen { have: 0, bones: 0, root: [0.0; 7], head: [0.0; 3], arm: [[0.0; 9]; 2], goal: [[0.0; 3]; 2], hand_q: [[0.0; 4]; 2], axes: [[0.0; 6]; 2] });
+static SEEN: Seq<Seen> = Seq::new(Seen {
+    have: 0,
+    bones: 0,
+    root: [0.0; 7],
+    head: [0.0; 3],
+    arm: [[0.0; 9]; 2],
+    goal: [[0.0; 3]; 2],
+    hand_q: [[0.0; 4]; 2],
+    axes: [[0.0; 6]; 2],
+});
 
 /// See [`FEED`]: per arm (left, right) whether it was written, its upper arm, forearm and hand
 /// bones and their turns below their parents.
@@ -669,7 +762,11 @@ struct RecStats {
 }
 
 impl RecStats {
-    const NONE: RecStats = RecStats { n: 0, lo: [[0.0; 6]; 3], hi: [[0.0; 6]; 3] };
+    const NONE: RecStats = RecStats {
+        n: 0,
+        lo: [[0.0; 6]; 3],
+        hi: [[0.0; 6]; 3],
+    };
 }
 
 /// See [`REAL`]: the player's gun's line in the world as the game last kept it.
@@ -701,9 +798,19 @@ pub struct GunLine {
 /// The line of the gun in the player's hand as the game last kept it (not older than a tenth of
 /// a second), or `None`: no gun in the hands posed here, or its entity's axes were not readable.
 pub fn gun_line() -> Option<GunLine> {
-    let r = REAL.read().filter(|r| r.time_us != 0 && r.entity != 0 && viper_rt::sys::now_us().saturating_sub(r.time_us) < FEED_FRESH_US)?;
+    let r = REAL.read().filter(|r| {
+        r.time_us != 0
+            && r.entity != 0
+            && viper_rt::sys::now_us().saturating_sub(r.time_us) < FEED_FRESH_US
+    })?;
     let v = |a: [f32; 3]| Vec3::new(a[0], a[1], a[2]);
-    Some(GunLine { entity: r.entity, start: v(r.start), dir: v(r.dir), off: v(r.off), fwd: v(r.fwd) })
+    Some(GunLine {
+        entity: r.entity,
+        start: v(r.start),
+        dir: v(r.dir),
+        off: v(r.off),
+        fwd: v(r.fwd),
+    })
 }
 
 /// See [`SHOT`]: the line the game gave (start, end, in the world), whether it was moved to
@@ -731,7 +838,19 @@ struct Shot {
 }
 
 impl Shot {
-    const NONE: Shot = Shot { have: 0, moved: 0, game: [0.0; 6], out: [0.0; 6], hand_m: 0.0, muzzle: [0.0; 3], along: [0.0; 3], cycle_us: 0, body: [0.0; 6], hands: [0.0; 6], mine: [0.0; 6] };
+    const NONE: Shot = Shot {
+        have: 0,
+        moved: 0,
+        game: [0.0; 6],
+        out: [0.0; 6],
+        hand_m: 0.0,
+        muzzle: [0.0; 3],
+        along: [0.0; 3],
+        cycle_us: 0,
+        body: [0.0; 6],
+        hands: [0.0; 6],
+        mine: [0.0; 6],
+    };
 }
 
 /// See [`SAVED`]: the frame written to (0: none), and per value its place, what the game had
@@ -746,7 +865,13 @@ struct Saved {
 }
 
 impl Saved {
-    const NONE: Saved = Saved { frame: 0, n: 0, place: [0; 6], orig: [[0; 4]; 6], wrote: [[0; 4]; 6] };
+    const NONE: Saved = Saved {
+        frame: 0,
+        n: 0,
+        place: [0; 6],
+        orig: [[0; 4]; 6],
+        wrote: [[0; 4]; 6],
+    };
 }
 
 /// See [`MINE_AT`]. `have`: how many bones' places are kept.
@@ -781,7 +906,10 @@ type VectorFn = unsafe extern "system" fn(usize, usize, usize, usize, usize, usi
 
 fn proc(name: &str) -> Option<*const c_void> {
     // SAFETY: resolving an export by name.
-    unsafe { viper::host::resolve_proc("kernel32.dll", name).or_else(|| viper::host::resolve_proc("kernelbase.dll", name)) }
+    unsafe {
+        viper::host::resolve_proc("kernel32.dll", name)
+            .or_else(|| viper::host::resolve_proc("kernelbase.dll", name))
+    }
 }
 
 fn conj(q: [f32; 4]) -> [f32; 4] {
@@ -789,7 +917,11 @@ fn conj(q: [f32; 4]) -> [f32; 4] {
 }
 
 fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    Vec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
 }
 
 fn unit(v: Vec3) -> Option<Vec3> {
@@ -802,7 +934,11 @@ fn arc(a: Vec3, b: Vec3) -> [f32; 4] {
     let d = a.dot(b);
     if d < -0.9999 {
         // Opposite: half a turn around any axis across `a`.
-        let other = if a.x.abs() < 0.9 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
+        let other = if a.x.abs() < 0.9 {
+            Vec3::new(1.0, 0.0, 0.0)
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        };
         let axis = unit(cross(a, other)).unwrap_or(Vec3::new(0.0, 0.0, 1.0));
         return [axis.x, axis.y, axis.z, 0.0];
     }
@@ -830,9 +966,16 @@ pub fn hand_axes(points: &[Vec3], thumb: Option<usize>) -> Option<(Vec3, Vec3)> 
         None => {
             // Without the thumb the other four point most alike.
             let spread = |k: usize| -> Option<f32> {
-                let sum = (0..5).filter(|i| *i != k).fold(Vec3::new(0.0, 0.0, 0.0), |a, i| a + dirs[i]);
+                let sum = (0..5)
+                    .filter(|i| *i != k)
+                    .fold(Vec3::new(0.0, 0.0, 0.0), |a, i| a + dirs[i]);
                 let mean = unit(sum)?;
-                Some((0..5).filter(|i| *i != k).map(|i| 1.0 - dirs[i].dot(mean)).sum())
+                Some(
+                    (0..5)
+                        .filter(|i| *i != k)
+                        .map(|i| 1.0 - dirs[i].dot(mean))
+                        .sum(),
+                )
             };
             let mut thumb = 0;
             let mut least = spread(0)?;
@@ -846,7 +989,10 @@ pub fn hand_axes(points: &[Vec3], thumb: Option<usize>) -> Option<(Vec3, Vec3)> 
         }
     };
     let four = |i: &usize| *i != thumb;
-    let mean = (0..5).filter(four).fold(Vec3::new(0.0, 0.0, 0.0), |a, i| a + points[i]) * 0.25;
+    let mean = (0..5)
+        .filter(four)
+        .fold(Vec3::new(0.0, 0.0, 0.0), |a, i| a + points[i])
+        * 0.25;
     let along = unit(mean)?;
     // Across the fingers: between the two knuckles furthest apart (index and little finger).
     let across = |v: Vec3| v - along * v.dot(along);
@@ -870,7 +1016,11 @@ pub fn hand_axes(points: &[Vec3], thumb: Option<usize>) -> Option<(Vec3, Vec3)> 
 /// Part `f` (0 to 1) of the turn `q`.
 fn part(q: [f32; 4], f: f32) -> [f32; 4] {
     let q = if q[3] < 0.0 { q.map(|v| -v) } else { q };
-    let f = if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 };
+    let f = if f.is_finite() {
+        f.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let r = [q[0] * f, q[1] * f, q[2] * f, 1.0 - f + q[3] * f];
     let n = libm::sqrtf(r.iter().map(|v| v * v).sum::<f32>());
     if n.is_finite() && n > 1.0e-6 {
@@ -888,7 +1038,11 @@ pub fn frame_turn(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> Option<[f32; 4]> {
     let b1 = unit(rotate(first, b - a * b.dot(a)))?;
     let d1 = unit(d - c * d.dot(c))?;
     // Both across `c`: the second turn is around `c`.
-    let second = if b1.dot(d1) < -0.9999 { [c.x, c.y, c.z, 0.0] } else { arc(b1, d1) };
+    let second = if b1.dot(d1) < -0.9999 {
+        [c.x, c.y, c.z, 0.0]
+    } else {
+        arc(b1, d1)
+    };
     let q = qmul(second, first);
     let n = libm::sqrtf(q.iter().map(|v| v * v).sum::<f32>());
     (n.is_finite() && n > 0.5).then(|| q.map(|v| v / n))
@@ -931,11 +1085,25 @@ pub fn solve(s: Vec3, e: Vec3, w: Vec3, goal: Vec3, pole: Vec3) -> Option<Bend> 
     let upper = arc(unit(e - s)?, unit(elbow - s)?);
     let w1 = s + rotate(upper, w - s);
     let fore = arc(unit(w1 - elbow)?, unit(wrist - elbow)?);
-    Some(Bend { upper, elbow, fore, wrist, reached: (far - reach).abs() < 0.005 })
+    Some(Bend {
+        upper,
+        elbow,
+        fore,
+        wrist,
+        reached: (far - reach).abs() < 0.005,
+    })
 }
 
 unsafe fn rd_x(at: usize) -> Xform {
-    Xform { q: [rd::<f32>(at), rd::<f32>(at + 4), rd::<f32>(at + 8), rd::<f32>(at + 12)], t: Vec3::new(rd::<f32>(at + 16), rd::<f32>(at + 20), rd::<f32>(at + 24)) }
+    Xform {
+        q: [
+            rd::<f32>(at),
+            rd::<f32>(at + 4),
+            rd::<f32>(at + 8),
+            rd::<f32>(at + 12),
+        ],
+        t: Vec3::new(rd::<f32>(at + 16), rd::<f32>(at + 20), rd::<f32>(at + 24)),
+    }
 }
 
 unsafe fn wr_q(at: usize, q: [f32; 4]) {
@@ -1016,18 +1184,35 @@ unsafe extern "system" fn detour(skel: usize, a: usize, b: usize, c: usize) {
 
 /// Four 32-bit values at `at` (a rotation in a frame, as bits).
 unsafe fn rd_bits(at: usize) -> [u32; 4] {
-    [rd::<u32>(at), rd::<u32>(at + 4), rd::<u32>(at + 8), rd::<u32>(at + 12)]
+    [
+        rd::<u32>(at),
+        rd::<u32>(at + 4),
+        rd::<u32>(at + 8),
+        rd::<u32>(at + 12),
+    ]
 }
 
 /// The detour of the model function ([`MODEL_RVA`]): for the player's skeleton, while the arms
 /// are posed here, the arm goes into the frame first ([`model_feed`]) or the model is not run;
 /// everything else runs as it was.
-unsafe extern "system" fn model_detour(item: usize, layout: usize, frame: usize, ctx: usize, comp: usize, dt: f32) -> usize {
+unsafe extern "system" fn model_detour(
+    item: usize,
+    layout: usize,
+    frame: usize,
+    ctx: usize,
+    comp: usize,
+    dt: f32,
+) -> usize {
     IN_FLIGHT.fetch_add(1, Ordering::AcqRel);
     let mode = MODEL_MODE.load(Ordering::Relaxed);
     let mine = SKEL.load(Ordering::Acquire);
     let mut run = true;
-    if mode != MODEL_LEAVE && mine != 0 && plausible(ctx) && rd::<usize>(ctx + CTX_SKELETON) == mine && GOALS.read().is_some_and(|g| g.mode != OFF) {
+    if mode != MODEL_LEAVE
+        && mine != 0
+        && plausible(ctx)
+        && rd::<usize>(ctx + CTX_SKELETON) == mine
+        && GOALS.read().is_some_and(|g| g.mode != OFF)
+    {
         M_CALLS.fetch_add(1, Ordering::Relaxed);
         keep(&M_ITEMS, item);
         if mode == MODEL_SKIP {
@@ -1038,7 +1223,11 @@ unsafe extern "system" fn model_detour(item: usize, layout: usize, frame: usize,
             // The bones are read from the context's frame (the same as `frame` in the game's
             // own calls).
             let read = rd::<usize>(ctx + CTX_FRAME);
-            model_feed(if plausible(read) { read } else { frame }, rd::<usize>(ctx + CTX_MAP_HOLDER), viper_rt::sys::now_us());
+            model_feed(
+                if plausible(read) { read } else { frame },
+                rd::<usize>(ctx + CTX_MAP_HOLDER),
+                viper_rt::sys::now_us(),
+            );
         }
     }
     let orig = MODEL.original();
@@ -1057,7 +1246,10 @@ unsafe extern "system" fn model_detour(item: usize, layout: usize, frame: usize,
 /// keeps what the game had there ([`SAVED`]). `holder`: what holds the bones' places in the
 /// frame (the context's first field).
 unsafe fn model_feed(frame: usize, holder: usize, now: u64) {
-    let Some(feed) = FEED.read().filter(|f| f.time_us != 0 && now.saturating_sub(f.time_us) < FEED_FRESH_US) else {
+    let Some(feed) = FEED
+        .read()
+        .filter(|f| f.time_us != 0 && now.saturating_sub(f.time_us) < FEED_FRESH_US)
+    else {
         M_STALE.fetch_add(1, Ordering::Relaxed);
         return;
     };
@@ -1066,20 +1258,32 @@ unsafe fn model_feed(frame: usize, holder: usize, now: u64) {
         return;
     }
     let map = holder + MAP_IN_HOLDER;
-    let mut saved = SAVED.read().filter(|s| s.frame == frame).unwrap_or(Saved::NONE);
+    let mut saved = SAVED
+        .read()
+        .filter(|s| s.frame == frame)
+        .unwrap_or(Saved::NONE);
     let (mut wrote, mut already) = (0, 0);
     for k in 0..2 {
         if feed.on[k] == 0 {
             continue;
         }
         for i in 0..3 {
-            let at = frame + usize::from(rd::<u16>(map + usize::from(feed.bone[k][i]) * FRAME_ENTRY + 2) & 0x7FFF) * 4;
+            let at = frame
+                + usize::from(
+                    rd::<u16>(map + usize::from(feed.bone[k][i]) * FRAME_ENTRY + 2) & 0x7FFF,
+                ) * 4;
             let (have, want) = (rd_bits(at), feed.q[k][i].map(f32::to_bits));
             if have == want {
                 already += 1;
             } else if have == [u32::MAX; 4] {
                 M_NONE.fetch_add(1, Ordering::Relaxed);
-            } else if !(0.9..1.1).contains(&have.iter().map(|b| f32::from_bits(*b)).map(|v| v * v).sum::<f32>()) {
+            } else if !(0.9..1.1).contains(
+                &have
+                    .iter()
+                    .map(|b| f32::from_bits(*b))
+                    .map(|v| v * v)
+                    .sum::<f32>(),
+            ) {
                 M_ODD.fetch_add(1, Ordering::Relaxed);
             } else {
                 let n = saved.n as usize;
@@ -1104,7 +1308,9 @@ unsafe fn model_feed(frame: usize, holder: usize, now: u64) {
 /// Before the pose function reads `frame` for the player: where the model's detour wrote the
 /// arm into it and its value is still there, the game's value goes back.
 unsafe fn model_restore(frame: usize) {
-    let Some(saved) = SAVED.read().filter(|s| s.frame != 0) else { return };
+    let Some(saved) = SAVED.read().filter(|s| s.frame != 0) else {
+        return;
+    };
     if saved.frame == frame {
         for i in 0..(saved.n as usize).min(saved.place.len()) {
             if rd_bits(saved.place[i]) == saved.wrote[i] {
@@ -1120,7 +1326,9 @@ unsafe fn model_restore(frame: usize) {
 
 /// Whether arm `k` (0 left, 1 right) was posed here at the last pose call, not long before `now`.
 fn arm_posed(k: usize, now: u64) -> bool {
-    FEED.read().is_some_and(|f| f.on[k] != 0 && f.time_us != 0 && now.saturating_sub(f.time_us) < FEED_FRESH_US)
+    FEED.read().is_some_and(|f| {
+        f.on[k] != 0 && f.time_us != 0 && now.saturating_sub(f.time_us) < FEED_FRESH_US
+    })
 }
 
 /// How far up a line from `start` to `end` points (1 straight up, -1 straight down), if it has
@@ -1137,7 +1345,13 @@ unsafe fn ped_axes(ped: usize) -> Option<([Vec3; 3], Vec3)> {
     if !plausible(ped) {
         return None;
     }
-    let row = |i: usize| Vec3::new(rd::<f32>(ped + ENTITY_AXES + 16 * i), rd::<f32>(ped + ENTITY_AXES + 16 * i + 4), rd::<f32>(ped + ENTITY_AXES + 16 * i + 8));
+    let row = |i: usize| {
+        Vec3::new(
+            rd::<f32>(ped + ENTITY_AXES + 16 * i),
+            rd::<f32>(ped + ENTITY_AXES + 16 * i + 4),
+            rd::<f32>(ped + ENTITY_AXES + 16 * i + 8),
+        )
+    };
     let rows = [row(0), row(1), row(2)];
     let at = ped + ENTITY_PLACE;
     let place = Vec3::new(
@@ -1151,7 +1365,9 @@ unsafe fn ped_axes(ped: usize) -> Option<([Vec3; 3], Vec3)> {
 /// Whether three rows are a turn (unit length, square to each other) and the place is a number.
 fn axes_ok(rows: &[Vec3; 3], place: Vec3) -> bool {
     place.is_finite()
-        && rows.iter().all(|r| r.is_finite() && (0.98..1.02).contains(&r.length()))
+        && rows
+            .iter()
+            .all(|r| r.is_finite() && (0.98..1.02).contains(&r.length()))
         && rows[0].dot(rows[1]).abs() < 0.02
         && rows[0].dot(rows[2]).abs() < 0.02
         && rows[1].dot(rows[2]).abs() < 0.02
@@ -1191,7 +1407,14 @@ fn quat_of(axes: &[Vec3; 3]) -> [f32; 4] {
 
 /// A gun's record (turn, place in the world) that rides on the hand posed here (`mine`), as it
 /// would be riding the same way on the game's own hand (`game`).
-fn record_on_game_hand(rows: &[Vec3; 3], place: Vec3, game: &[f32; 7], mine: &[f32; 7], q: [f32; 4], p: Vec3) -> ([f32; 4], Vec3) {
+fn record_on_game_hand(
+    rows: &[Vec3; 3],
+    place: Vec3,
+    game: &[f32; 7],
+    mine: &[f32; 7],
+    q: [f32; 4],
+    p: Vec3,
+) -> ([f32; 4], Vec3) {
     // Among the bones: from the hand posed here to the game's. In the world: the same, through
     // the ped's turn.
     let among = qmul(hand_of(game).0, conj(hand_of(mine).0));
@@ -1214,7 +1437,11 @@ unsafe extern "system" fn record_detour(weapon: usize) -> usize {
         0
     };
     let mode = RECORD_MODE.load(Ordering::Relaxed);
-    if mode != 0 && HAND_AIM.load(Ordering::Relaxed) != 0 && plausible(weapon) && rd::<u8>(weapon + REC_VALID) == 1 {
+    if mode != 0
+        && HAND_AIM.load(Ordering::Relaxed) != 0
+        && plausible(weapon)
+        && rd::<u8>(weapon + REC_VALID) == 1
+    {
         record_seen(weapon, mode);
     }
     IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
@@ -1227,15 +1454,26 @@ unsafe extern "system" fn record_detour(weapon: usize) -> usize {
 /// what it would be with the gun in the game's own hand.
 unsafe fn record_seen(weapon: usize, mode: u32) {
     let now = viper_rt::sys::now_us();
-    let Some(h) = HANDS.read().filter(|h| h.time_us != 0 && now.saturating_sub(h.time_us) < FEED_FRESH_US) else { return };
+    let Some(h) = HANDS
+        .read()
+        .filter(|h| h.time_us != 0 && now.saturating_sub(h.time_us) < FEED_FRESH_US)
+    else {
+        return;
+    };
     let at = weapon + REC_PLACE;
     let cells = (f32::from(rd::<i16>(at + 12)), f32::from(rd::<i16>(at + 14)));
-    let p = Vec3::new(rd::<f32>(at) + 32.0 * cells.0, rd::<f32>(at + 4) + 32.0 * cells.1, rd::<f32>(at + 8));
+    let p = Vec3::new(
+        rd::<f32>(at) + 32.0 * cells.0,
+        rd::<f32>(at + 4) + 32.0 * cells.1,
+        rd::<f32>(at + 8),
+    );
     let q = rd_x(weapon + REC_TURN).q;
     if !p.is_finite() || !(0.98..1.02).contains(&q.iter().map(|v| v * v).sum::<f32>()) {
         return;
     }
-    let Some((rows, place)) = ped_axes(PLAYER.load(Ordering::Relaxed)) else { return };
+    let Some((rows, place)) = ped_axes(PLAYER.load(Ordering::Relaxed)) else {
+        return;
+    };
     let o = to_body(&rows, place, p);
     let (hg, hm) = (hand_of(&h.game), hand_of(&h.mine));
     let (far_g, far_m) = ((o - hg.1).length(), (o - hm.1).length());
@@ -1246,7 +1484,11 @@ unsafe fn record_seen(weapon: usize, mode: u32) {
     let d = rotate(q, Vec3::new(1.0, 0.0, 0.0));
     let db = Vec3::new(d.dot(rows[0]), d.dot(rows[1]), d.dot(rows[2]));
     let flat = |a: Vec3, b: Vec3| [a.x, a.y, a.z, b.x, b.y, b.z];
-    let seen = [flat(in_hand(&h.game, o), rotate(conj(hg.0), db)), flat(in_hand(&h.mine, o), rotate(conj(hm.0), db)), flat(o, db)];
+    let seen = [
+        flat(in_hand(&h.game, o), rotate(conj(hg.0), db)),
+        flat(in_hand(&h.mine, o), rotate(conj(hm.0), db)),
+        flat(o, db),
+    ];
     let mut st = R_STATS.read().unwrap_or(RecStats::NONE);
     for (k, row) in seen.iter().enumerate() {
         for (i, v) in row.iter().enumerate() {
@@ -1263,10 +1505,21 @@ unsafe fn record_seen(weapon: usize, mode: u32) {
     // The same line in the weapon entity's own axes (the entity is the weapon's at +0x340).
     let entity = rd::<usize>(weapon + REC_ENTITY);
     let (entity, off, fwd) = match ped_axes(entity) {
-        Some((er, ep)) => (entity, to_body(&er, ep, p), Vec3::new(d.dot(er[0]), d.dot(er[1]), d.dot(er[2]))),
+        Some((er, ep)) => (
+            entity,
+            to_body(&er, ep, p),
+            Vec3::new(d.dot(er[0]), d.dot(er[1]), d.dot(er[2])),
+        ),
         None => (0, Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 0.0)),
     };
-    REAL.write(Real { time_us: now, start: [p.x, p.y, p.z], dir: [d.x, d.y, d.z], entity, off: [off.x, off.y, off.z], fwd: [fwd.x, fwd.y, fwd.z] });
+    REAL.write(Real {
+        time_us: now,
+        start: [p.x, p.y, p.z],
+        dir: [d.x, d.y, d.z],
+        entity,
+        off: [off.x, off.y, off.z],
+        fwd: [fwd.x, fwd.y, fwd.z],
+    });
     if mode == RECORD_FAKE && far_m < HAND_TO_MUZZLE_M {
         let (q2, p2) = record_on_game_hand(&rows, place, &h.game, &h.mine, q, p);
         if p2.is_finite() && q2.iter().all(|v| v.is_finite()) {
@@ -1291,9 +1544,24 @@ fn record_note() -> String {
         l(&V_REAL)
     );
     if let Some(st) = R_STATS.read().filter(|st| st.n != 0) {
-        for (k, name) in ["in the game's hand's axes", "in the axes of the hand posed here", "among the ped's bones"].into_iter().enumerate() {
+        for (k, name) in [
+            "in the game's hand's axes",
+            "in the axes of the hand posed here",
+            "among the ped's bones",
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let r = |i: usize| format!("{:.3}..{:.3}", st.lo[k][i], st.hi[k][i]);
-            s.push_str(&format!("; {name} it starts at [{}, {}, {}] and points [{}, {}, {}]", r(0), r(1), r(2), r(3), r(4), r(5)));
+            s.push_str(&format!(
+                "; {name} it starts at [{}, {}, {}] and points [{}, {}, {}]",
+                r(0),
+                r(1),
+                r(2),
+                r(3),
+                r(4),
+                r(5)
+            ));
         }
     }
     s
@@ -1313,14 +1581,26 @@ fn in_hand(h: &[f32; 7], o: Vec3) -> Vec3 {
 /// it rides the same way on the hand posed here (`mine`); the ped's axes and place as given.
 fn hand_move(rows: &[Vec3; 3], place: Vec3, game: &[f32; 7], mine: &[f32; 7], p: Vec3) -> Vec3 {
     let (q, t) = hand_of(mine);
-    to_world(rows, place, t + rotate(q, in_hand(game, to_body(rows, place, p))))
+    to_world(
+        rows,
+        place,
+        t + rotate(q, in_hand(game, to_body(rows, place, p))),
+    )
 }
 
 /// The detour of the function that says where a shot goes ([`VECTOR_RVA`]): for the player,
 /// while the right arm is posed here and `hand_aim` is on, the shot is taken from the gun (the
 /// game's own way for other peds), and the line the game gives (from its own pose of the gun)
 /// goes to where the gun is in the hand posed here; everything else runs as it was.
-unsafe extern "system" fn vector_detour(ctx: usize, start: usize, end: usize, target: usize, a: usize, b: usize, c: usize) -> usize {
+unsafe extern "system" fn vector_detour(
+    ctx: usize,
+    start: usize,
+    end: usize,
+    target: usize,
+    a: usize,
+    b: usize,
+    c: usize,
+) -> usize {
     IN_FLIGHT.fetch_add(1, Ordering::AcqRel);
     V_CALLS.fetch_add(1, Ordering::Relaxed);
     let player = PLAYER.load(Ordering::Relaxed);
@@ -1334,7 +1614,10 @@ unsafe extern "system" fn vector_detour(ctx: usize, start: usize, end: usize, ta
             } else if rd::<u8>(ctx + SHOT_FLAGS) & SHOT_FROM_GUN != 0 {
                 V_ALREADY.fetch_add(1, Ordering::Relaxed);
             } else {
-                core::ptr::write_volatile((ctx + SHOT_FLAGS) as *mut u8, rd::<u8>(ctx + SHOT_FLAGS) | SHOT_FROM_GUN);
+                core::ptr::write_volatile(
+                    (ctx + SHOT_FLAGS) as *mut u8,
+                    rd::<u8>(ctx + SHOT_FLAGS) | SHOT_FROM_GUN,
+                );
                 set = true;
             }
         }
@@ -1347,14 +1630,19 @@ unsafe extern "system" fn vector_detour(ctx: usize, start: usize, end: usize, ta
         0
     };
     if set {
-        core::ptr::write_volatile((ctx + SHOT_FLAGS) as *mut u8, rd::<u8>(ctx + SHOT_FLAGS) & !SHOT_FROM_GUN);
+        core::ptr::write_volatile(
+            (ctx + SHOT_FLAGS) as *mut u8,
+            rd::<u8>(ctx + SHOT_FLAGS) & !SHOT_FROM_GUN,
+        );
         V_GUN.fetch_add(1, Ordering::Relaxed);
         if out & 0xFF != 0 && plausible(start) && plausible(end) {
             // The game took the line from its own pose of the gun: the same line on the hand
             // posed here.
             let v = |at: usize| Vec3::new(rd::<f32>(at), rd::<f32>(at + 4), rd::<f32>(at + 8));
             let (s, e) = (v(start), v(end));
-            let hands = HANDS.read().filter(|h| h.time_us != 0 && viper_rt::sys::now_us().saturating_sub(h.time_us) < FEED_FRESH_US);
+            let hands = HANDS.read().filter(|h| {
+                h.time_us != 0 && viper_rt::sys::now_us().saturating_sub(h.time_us) < FEED_FRESH_US
+            });
             match (hands, ped_axes(player)) {
                 (Some(h), Some((rows, place))) if s.is_finite() && e.is_finite() => {
                     let (so, eo) = (to_body(&rows, place, s), to_body(&rows, place, e));
@@ -1363,15 +1651,23 @@ unsafe extern "system" fn vector_detour(ctx: usize, start: usize, end: usize, ta
                     let along = unit(el - sl).unwrap_or(Vec3::new(0.0, 0.0, 0.0));
                     // With the record made as the game wants it, the line it gave is the game's
                     // own hand's: the gun's real line goes back instead.
-                    let real = REAL.read().filter(|r| RECORD_MODE.load(Ordering::Relaxed) == RECORD_FAKE && r.time_us != 0 && viper_rt::sys::now_us().saturating_sub(r.time_us) < FEED_FRESH_US);
-                    let moved = real.is_some() || (HAND_MOVE.load(Ordering::Relaxed) != 0 && far < HAND_TO_MUZZLE_M);
+                    let real = REAL.read().filter(|r| {
+                        RECORD_MODE.load(Ordering::Relaxed) == RECORD_FAKE
+                            && r.time_us != 0
+                            && viper_rt::sys::now_us().saturating_sub(r.time_us) < FEED_FRESH_US
+                    });
+                    let moved = real.is_some()
+                        || (HAND_MOVE.load(Ordering::Relaxed) != 0 && far < HAND_TO_MUZZLE_M);
                     let (mut s2, mut e2) = (s, e);
                     if let Some(r) = real {
                         s2 = Vec3::new(r.start[0], r.start[1], r.start[2]);
                         e2 = s2 + Vec3::new(r.dir[0], r.dir[1], r.dir[2]) * (e - s).length();
                         V_REAL.fetch_add(1, Ordering::Relaxed);
                     } else if moved {
-                        (s2, e2) = (hand_move(&rows, place, &h.game, &h.mine, s), hand_move(&rows, place, &h.game, &h.mine, e));
+                        (s2, e2) = (
+                            hand_move(&rows, place, &h.game, &h.mine, s),
+                            hand_move(&rows, place, &h.game, &h.mine, e),
+                        );
                     }
                     if moved {
                         for (at, p) in [(start, s2), (end, e2)] {
@@ -1384,7 +1680,10 @@ unsafe extern "system" fn vector_detour(ctx: usize, start: usize, end: usize, ta
                         V_FAR.fetch_add(1, Ordering::Relaxed);
                     }
                     let (sm, em) = (in_hand(&h.mine, so), in_hand(&h.mine, eo));
-                    let (am, ab) = (unit(em - sm).unwrap_or(Vec3::new(0.0, 0.0, 0.0)), unit(eo - so).unwrap_or(Vec3::new(0.0, 0.0, 0.0)));
+                    let (am, ab) = (
+                        unit(em - sm).unwrap_or(Vec3::new(0.0, 0.0, 0.0)),
+                        unit(eo - so).unwrap_or(Vec3::new(0.0, 0.0, 0.0)),
+                    );
                     let (hg, hm) = (hand_of(&h.game).1, hand_of(&h.mine).1);
                     SHOT.write(Shot {
                         have: SHOT_SERIAL.fetch_add(1, Ordering::Relaxed) + 1,
@@ -1410,7 +1709,14 @@ unsafe extern "system" fn vector_detour(ctx: usize, start: usize, end: usize, ta
         if out & 0xFF == 0 {
             V_FAILED.fetch_add(1, Ordering::Relaxed);
         } else if plausible(start) && plausible(end) {
-            let line = [rd::<f32>(start), rd::<f32>(start + 4), rd::<f32>(start + 8), rd::<f32>(end), rd::<f32>(end + 4), rd::<f32>(end + 8)];
+            let line = [
+                rd::<f32>(start),
+                rd::<f32>(start + 4),
+                rd::<f32>(start + 8),
+                rd::<f32>(end),
+                rd::<f32>(end + 4),
+                rd::<f32>(end + 8),
+            ];
             for (slot, v) in V_LAST.iter().zip(line) {
                 slot.store(v.to_bits(), Ordering::Relaxed);
             }
@@ -1433,7 +1739,13 @@ fn shot_text(shot: &Shot) -> String {
     let (g, o) = (shot.game, shot.out);
     let up = |l: [f32; 6]| line_up([l[0], l[1], l[2]], [l[3], l[4], l[5]]).unwrap_or(0.0);
     let v = |a: &[f32]| format!("[{:.3}, {:.3}, {:.3}]", a[0], a[1], a[2]);
-    let far = |a: &[f32], b: &[f32]| libm::sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    let far = |a: &[f32], b: &[f32]| {
+        libm::sqrtf(
+            (a[0] - b[0]) * (a[0] - b[0])
+                + (a[1] - b[1]) * (a[1] - b[1])
+                + (a[2] - b[2]) * (a[2] - b[2]),
+        )
+    };
     let t = shot.cycle_us as f32 / 1.0e6;
     format!(
         "at {:.2} s of the test hands' 8 s ({}), {}: the game's line from [{:.2}, {:.2}, {:.2}] to [{:.2}, {:.2}, {:.2}] (up {:.2}); among the ped's bones it starts at {} and points {}; the game's hand at {}, {:.2} m from the start: in its axes the line starts at {} and points {}; the hand posed here at {}, {:.2} m from the start: in its axes the line starts at {} and points {}; the line given back from [{:.2}, {:.2}, {:.2}] to [{:.2}, {:.2}, {:.2}] (up {:.2})",
@@ -1469,7 +1781,9 @@ fn shot_text(shot: &Shot) -> String {
 
 /// A line for the log when the player has fired from the gun since the last call.
 pub fn shot_line() -> Option<String> {
-    let shot = SHOT.read().filter(|x| x.have != 0 && x.have != SHOT_TOLD.load(Ordering::Relaxed))?;
+    let shot = SHOT
+        .read()
+        .filter(|x| x.have != 0 && x.have != SHOT_TOLD.load(Ordering::Relaxed))?;
     SHOT_TOLD.store(shot.have, Ordering::Relaxed);
     Some(format!("vr aim: shot {} {}", shot.have, shot_text(&shot)))
 }
@@ -1533,7 +1847,11 @@ fn model_note() -> String {
         l(&M_RESTORED),
         l(&M_OTHER_FRAME)
     );
-    for item in M_ITEMS.iter().map(|a| a.load(Ordering::Relaxed)).filter(|v| *v != 0) {
+    for item in M_ITEMS
+        .iter()
+        .map(|a| a.load(Ordering::Relaxed))
+        .filter(|v| *v != 0)
+    {
         s.push_str(&format!(" {item:#x}"));
         if !readable(item, 0x80) {
             continue;
@@ -1542,11 +1860,27 @@ fn model_note() -> String {
         let (desc, model) = unsafe { (rd::<usize>(item), rd::<usize>(item + 0x18)) };
         if plausible(desc) && readable(desc, 0xE0) {
             // SAFETY: as above.
-            let c = unsafe { [rd::<u32>(desc + 0x1C), rd::<u32>(desc + 0x5C), rd::<u32>(desc + 0x9C), rd::<u32>(desc + 0xDC)] };
-            s.push_str(&format!(" (inputs: {} from the frame, {} from bones, {} and {} others", c[0], c[1], c[2], c[3]));
+            let c = unsafe {
+                [
+                    rd::<u32>(desc + 0x1C),
+                    rd::<u32>(desc + 0x5C),
+                    rd::<u32>(desc + 0x9C),
+                    rd::<u32>(desc + 0xDC),
+                ]
+            };
+            s.push_str(&format!(
+                " (inputs: {} from the frame, {} from bones, {} and {} others",
+                c[0], c[1], c[2], c[3]
+            ));
             if plausible(model) && readable(model, 0x58) {
                 // SAFETY: as above.
-                let m = unsafe { (rd::<u32>(model + 0x40), rd::<u32>(model + 0x44), rd::<u16>(model + 0x50)) };
+                let m = unsafe {
+                    (
+                        rd::<u32>(model + 0x40),
+                        rd::<u32>(model + 0x44),
+                        rd::<u16>(model + 0x50),
+                    )
+                };
                 s.push_str(&format!("; sizes {} and {}, kind {}", m.0, m.1, m.2));
             }
             s.push(')');
@@ -1559,7 +1893,12 @@ fn model_note() -> String {
             continue;
         }
         // SAFETY: as above.
-        let (n, list) = unsafe { (rd::<u32>(binding + 0x5C) as usize, rd::<usize>(binding + 0x60)) };
+        let (n, list) = unsafe {
+            (
+                rd::<u32>(binding + 0x5C) as usize,
+                rd::<usize>(binding + 0x60),
+            )
+        };
         if n == 0 || n > 4096 || !plausible(list) || !readable(list, n * 16) {
             continue;
         }
@@ -1578,7 +1917,11 @@ fn model_note() -> String {
                     0x7AAA_9F60 => 'o',
                     _ => '?',
                 };
-                s.push_str(&format!(" {}{kind}{}", if mine { "*" } else { "" }, bone as i32));
+                s.push_str(&format!(
+                    " {}{kind}{}",
+                    if mine { "*" } else { "" },
+                    bone as i32
+                ));
             }
             last = bone;
         }
@@ -1610,18 +1953,35 @@ fn other_index(skel: usize) -> Option<usize> {
 /// `i`: the skeleton's place in [`OTHERS`], for the counts.
 unsafe fn pose_twin(skel: usize, i: usize) {
     let Some(goals) = GOALS.read() else { return };
-    let Some(kept) = MINE_AT.read().filter(|k| k.have != 0) else { return };
+    let Some(kept) = MINE_AT.read().filter(|k| k.have != 0) else {
+        return;
+    };
     let mine = SKEL.load(Ordering::Acquire);
-    let Some(rig) = RIG.read().filter(|r| r.skel == mine && mine != 0) else { return };
-    let now = if goals.mode == OFF { 0 } else { viper_rt::sys::now_us() };
+    let Some(rig) = RIG.read().filter(|r| r.skel == mine && mine != 0) else {
+        return;
+    };
+    let now = if goals.mode == OFF {
+        0
+    } else {
+        viper_rt::sys::now_us()
+    };
     twin_arms(skel, i, &goals, &kept, &rig, now);
 }
 
 /// [`pose_twin`] with what it reads from this mod's own state given (`now`: the clock, us).
 unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig, now: u64) {
-    let (n, total, primary) = (rd::<u32>(skel + nm::SKEL_ACTIVE_BONES) as usize, rd::<u32>(skel + nm::SKEL_TOTAL_BONES) as usize, rd::<u32>(skel + nm::SKEL_PRIMARY_BONES) as usize);
+    let (n, total, primary) = (
+        rd::<u32>(skel + nm::SKEL_ACTIVE_BONES) as usize,
+        rd::<u32>(skel + nm::SKEL_TOTAL_BONES) as usize,
+        rd::<u32>(skel + nm::SKEL_PRIMARY_BONES) as usize,
+    );
     let buf: usize = rd(skel + nm::SKEL_BUFFER);
-    if n == 0 || n > MAX_BONES as usize || total > MAX_BONES as usize || primary > total || !plausible(buf) {
+    if n == 0
+        || n > MAX_BONES as usize
+        || total > MAX_BONES as usize
+        || primary > total
+        || !plausible(buf)
+    {
         return;
     }
     let slots = buf + (2 * n + 1) * nm::TRANSFORM_V_SIZE;
@@ -1634,7 +1994,13 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
     };
     let local = |s: usize| buf + s * nm::TRANSFORM_V_SIZE;
     let object = |s: usize| buf + (n + 1 + s) * nm::TRANSFORM_V_SIZE;
-    let was = |b: u16| Vec3::new(kept.at[usize::from(b)][0], kept.at[usize::from(b)][1], kept.at[usize::from(b)][2]);
+    let was = |b: u16| {
+        Vec3::new(
+            kept.at[usize::from(b)][0],
+            kept.at[usize::from(b)][1],
+            kept.at[usize::from(b)][2],
+        )
+    };
     // Its pose against the player's.
     let have = (kept.have as usize).min(KEPT).min(primary);
     let (mut there, mut same) = (0u32, 0u32);
@@ -1646,7 +2012,10 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
             }
         }
     }
-    O_MATCH[i].store((same.min(0xFFFF) << 16) | there.min(0xFFFF), Ordering::Relaxed);
+    O_MATCH[i].store(
+        (same.min(0xFFFF) << 16) | there.min(0xFFFF),
+        Ordering::Relaxed,
+    );
     let (mut mask, mut worst) = (0u32, 0.0f32);
     for (k, arm) in rig.arms.iter().enumerate() {
         for (j, b) in [arm.upper, arm.fore, arm.hand].into_iter().enumerate() {
@@ -1658,7 +2027,10 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
             }
         }
     }
-    O_ARMS[i].store(mask | (((worst * 1000.0).min(8_000_000.0) as u32) << 8), Ordering::Relaxed);
+    O_ARMS[i].store(
+        mask | (((worst * 1000.0).min(8_000_000.0) as u32) << 8),
+        Ordering::Relaxed,
+    );
     if goals.mode == OFF || TWINS.load(Ordering::Relaxed) == 0 {
         return;
     }
@@ -1682,18 +2054,27 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
         if goals.on[k] == 0 || arm.ok == 0 {
             continue;
         }
-        let (Some(us), Some(fs), Some(hs)) = (slot(arm.upper), slot(arm.fore), slot(arm.hand)) else {
+        let (Some(us), Some(fs), Some(hs)) = (slot(arm.upper), slot(arm.fore), slot(arm.hand))
+        else {
             O_NO_ARM[i].fetch_add(1, Ordering::Relaxed);
             continue;
         };
         let (s, e, w) = (rd_x(object(us)).t, rd_x(object(fs)).t, rd_x(object(hs)).t);
-        let goal = if goals.mode == SIM { head + sim_goal(k, now) } else { Vec3::new(goals.at[k][0], goals.at[k][1], goals.at[k][2]) };
+        let goal = if goals.mode == SIM {
+            head + sim_goal(k, now)
+        } else {
+            Vec3::new(goals.at[k][0], goals.at[k][1], goals.at[k][2])
+        };
         let pole = Vec3::new(if k == 0 { -0.5 } else { 0.5 }, -0.4, -1.0);
         let bend = match solve(s, e, w, goal, pole) {
             Some(b) if (goal - s).length() < MAX_GOAL_M => b,
             _ => continue,
         };
-        for at in first(&arm.below_upper, arm.n_upper).iter().filter_map(|d| slot(*d)).map(object) {
+        for at in first(&arm.below_upper, arm.n_upper)
+            .iter()
+            .filter_map(|d| slot(*d))
+            .map(object)
+        {
             let x = rd_x(at);
             wr_q(at, qmul(bend.upper, x.q));
             wr_t(at, s + rotate(bend.upper, x.t - s));
@@ -1701,7 +2082,11 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
         let follow = f32::from_bits(SHOULDER.load(Ordering::Relaxed));
         if let (true, Some(cs)) = (follow > 0.0, slot(arm.upper_parent)) {
             let c = rd_x(object(cs)).t;
-            for at in first(&arm.near, arm.n_near).iter().filter_map(|d| slot(*d)).map(object) {
+            for at in first(&arm.near, arm.n_near)
+                .iter()
+                .filter_map(|d| slot(*d))
+                .map(object)
+            {
                 let x = rd_x(at);
                 let weight = follow * shoulder_weight(x.t, s, e, c);
                 if weight > 0.0 {
@@ -1711,7 +2096,11 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
                 }
             }
         }
-        for at in first(&arm.below_fore, arm.n_fore).iter().filter_map(|d| slot(*d)).map(object) {
+        for at in first(&arm.below_fore, arm.n_fore)
+            .iter()
+            .filter_map(|d| slot(*d))
+            .map(object)
+        {
             let x = rd_x(at);
             wr_q(at, qmul(bend.fore, x.q));
             wr_t(at, bend.elbow + rotate(bend.fore, x.t - bend.elbow));
@@ -1737,7 +2126,11 @@ unsafe fn twin_arms(skel: usize, i: usize, goals: &Goals, kept: &Kept, rig: &Rig
             let (f, t) = (Vec3::new(a[0], a[1], a[2]), Vec3::new(a[3], a[4], a[5]));
             let hx = rd_x(object(hs));
             if let Some(turn) = frame_turn(rotate(hx.q, f), rotate(hx.q, t), along, thumb) {
-                for at in first(&arm.below_hand, arm.n_hand).iter().filter_map(|d| slot(*d)).map(object) {
+                for at in first(&arm.below_hand, arm.n_hand)
+                    .iter()
+                    .filter_map(|d| slot(*d))
+                    .map(object)
+                {
                     let x = rd_x(at);
                     wr_q(at, qmul(turn, x.q));
                     wr_t(at, hx.t + rotate(turn, x.t - hx.t));
@@ -1772,7 +2165,15 @@ fn twin_note() -> String {
             }
         }
         let (m, a) = (l(&O_MATCH[i]), l(&O_ARMS[i]));
-        let arms: String = (0..6).map(|j| if a & (1 << j) != 0 { ['u', 'f', 'h'][j % 3] } else { '-' }).collect();
+        let arms: String = (0..6)
+            .map(|j| {
+                if a & (1 << j) != 0 {
+                    ['u', 'f', 'h'][j % 3]
+                } else {
+                    '-'
+                }
+            })
+            .collect();
         s.push_str(&format!(
             ": {} calls, {} from the player's frame, {} with the player's body; last: {} body bones there, {} where the player's were, arm bones L {} R {} at most {} mm off; arms written {}, pose not the player's {}, arm not there {};",
             l(&O_CALLS[i]),
@@ -1843,7 +2244,11 @@ pub fn shoulder_weight(p: Vec3, s: Vec3, e: Vec3, c: Vec3) -> f32 {
     let v = p - s;
     let arm = e - s;
     let len2 = dot(arm, arm);
-    let along = if len2 > 1.0e-6 { (dot(v, arm) / len2 / 0.25).clamp(0.0, 1.0) } else { 0.0 };
+    let along = if len2 > 1.0e-6 {
+        (dot(v, arm) / len2 / 0.25).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let out = unit(s - c).map_or(0.0, |o| (dot(v, o) / 0.04).clamp(0.0, 1.0));
     let joint = if v.length() < 0.03 { 1.0 } else { 0.0 };
     along.max(0.5 * out).max(0.5 * joint)
@@ -1870,10 +2275,16 @@ fn sim_goal(k: usize, now_us: u64) -> Vec3 {
 /// in the hand points at changes with it).
 fn sim_turn(k: usize, now_us: u64) -> (Vec3, Vec3) {
     if now_us % 8_000_000 < 4_000_000 {
-        (Vec3::new(0.0, 0.0, 1.0), Vec3::new(if k == 0 { 1.0 } else { -1.0 }, 0.0, 0.0))
+        (
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(if k == 0 { 1.0 } else { -1.0 }, 0.0, 0.0),
+        )
     } else {
         let phase = (now_us % 2_000_000) as f32 / 2_000_000.0 * core::f32::consts::TAU;
-        (Vec3::new(0.35 * libm::cosf(phase), 1.0, 0.25 * libm::sinf(phase)), Vec3::new(0.0, 0.0, 1.0))
+        (
+            Vec3::new(0.35 * libm::cosf(phase), 1.0, 0.25 * libm::sinf(phase)),
+            Vec3::new(0.0, 0.0, 1.0),
+        )
     }
 }
 
@@ -1882,7 +2293,9 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
     if goals.mode == OFF {
         return;
     }
-    let Some(rig) = RIG.read().filter(|r| r.skel == skel) else { return };
+    let Some(rig) = RIG.read().filter(|r| r.skel == skel) else {
+        return;
+    };
     let n = rd::<u32>(skel + nm::SKEL_ACTIVE_BONES);
     let buf: usize = rd(skel + nm::SKEL_BUFFER);
     if n == 0 || n > MAX_BONES || n != rig.bones || !plausible(buf) || u32::from(rig.head) >= n {
@@ -1891,7 +2304,9 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
     }
     // The pose is the game's here: what follows its arms without hanging from them?
     follow_step(skel, &rig, n, buf);
-    let extra = EXTRA.read().filter(|e| FOLLOW.load(Ordering::Relaxed) != 0 && e.skel == skel && e.bones == n);
+    let extra = EXTRA
+        .read()
+        .filter(|e| FOLLOW.load(Ordering::Relaxed) != 0 && e.skel == skel && e.bones == n);
     let now = viper_rt::sys::now_us();
     if goals.mode == LIVE && now.saturating_sub(goals.time_us) > STALE_US {
         STALE.fetch_add(1, Ordering::Relaxed);
@@ -1903,29 +2318,54 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
     let mut seen = SEEN.read().filter(|s| s.have == 0).map(|mut s| {
         let root = rd_x(buf + n as usize * nm::TRANSFORM_V_SIZE);
         s.bones = n;
-        s.root = [root.q[0], root.q[1], root.q[2], root.q[3], root.t.x, root.t.y, root.t.z];
+        s.root = [
+            root.q[0], root.q[1], root.q[2], root.q[3], root.t.x, root.t.y, root.t.z,
+        ];
         s.head = [head.x, head.y, head.z];
         s
     });
     // The body's bones as the game posed them, for the twins ([`pose_twin`]).
-    let mut kept = MINE_AT.read().unwrap_or(Kept { have: 0, at: [[0.0; 3]; KEPT], axes: [[0.0; 6]; 2], axes_ok: [0; 2] });
-    kept.have = rd::<u32>(skel + nm::SKEL_PRIMARY_BONES).min(n).min(KEPT as u32);
+    let mut kept = MINE_AT.read().unwrap_or(Kept {
+        have: 0,
+        at: [[0.0; 3]; KEPT],
+        axes: [[0.0; 6]; 2],
+        axes_ok: [0; 2],
+    });
+    kept.have = rd::<u32>(skel + nm::SKEL_PRIMARY_BONES)
+        .min(n)
+        .min(KEPT as u32);
     for b in 0..kept.have as u16 {
         let t = rd_x(object(b)).t;
         kept.at[usize::from(b)] = [t.x, t.y, t.z];
     }
     let (mut wrote, mut followed) = (false, 0u32);
-    let mut feed = Feed { time_us: now, on: [0; 2], bone: [[0; 3]; 2], q: [[[0.0; 4]; 3]; 2] };
+    let mut feed = Feed {
+        time_us: now,
+        on: [0; 2],
+        bone: [[0; 3]; 2],
+        q: [[[0.0; 4]; 3]; 2],
+    };
     for (k, arm) in rig.arms.iter().enumerate() {
         if goals.on[k] == 0 || arm.ok == 0 {
             continue;
         }
-        let bones = [arm.upper, arm.fore, arm.hand, arm.upper_parent, arm.fore_parent, arm.hand_parent];
+        let bones = [
+            arm.upper,
+            arm.fore,
+            arm.hand,
+            arm.upper_parent,
+            arm.fore_parent,
+            arm.hand_parent,
+        ];
         if bones.iter().any(|b| u32::from(*b) >= n) {
             BAD_SIZE.fetch_add(1, Ordering::Relaxed);
             continue;
         }
-        let (po, uo, ul) = (rd_x(object(arm.upper_parent)), rd_x(object(arm.upper)), rd_x(local(arm.upper)));
+        let (po, uo, ul) = (
+            rd_x(object(arm.upper_parent)),
+            rd_x(object(arm.upper)),
+            rd_x(local(arm.upper)),
+        );
         if !((po.t + rotate(po.q, ul.t)) - uo.t).length().lt(&CHECK_M) {
             MISFITS.fetch_add(1, Ordering::Relaxed);
             continue;
@@ -1946,13 +2386,20 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
         }
         followed += nx[0] as u32;
         // Where the three bones' rotations are in the frame (before their locals are changed).
-        let places = [arm.upper, arm.fore, arm.hand].map(|b| frame_place(frame, map, b, rd_x(local(b)).q));
-        if places[0].is_some() && ul.q.map(f32::to_bits) == [0, 1, 2, 3].map(|i| LAST_Q[k][i].load(Ordering::Relaxed)) {
+        let places =
+            [arm.upper, arm.fore, arm.hand].map(|b| frame_place(frame, map, b, rd_x(local(b)).q));
+        if places[0].is_some()
+            && ul.q.map(f32::to_bits) == [0, 1, 2, 3].map(|i| LAST_Q[k][i].load(Ordering::Relaxed))
+        {
             FRAME_KEPT.fetch_add(1, Ordering::Relaxed);
         }
         let hand_game = rd_x(object(arm.hand));
         let (s, e, w) = (uo.t, rd_x(object(arm.fore)).t, hand_game.t);
-        let goal = if goals.mode == SIM { head + sim_goal(k, now) } else { Vec3::new(goals.at[k][0], goals.at[k][1], goals.at[k][2]) };
+        let goal = if goals.mode == SIM {
+            head + sim_goal(k, now)
+        } else {
+            Vec3::new(goals.at[k][0], goals.at[k][1], goals.at[k][2])
+        };
         // The elbow: down, a little out and back (the ped's axes: x right, y ahead, z up).
         let pole = Vec3::new(if k == 0 { -0.5 } else { 0.5 }, -0.4, -1.0);
         let bend = match solve(s, e, w, goal, pole) {
@@ -1967,7 +2414,12 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
             sn.goal[k] = [goal.x, goal.y, goal.z];
             sn.hand_q[k] = rd_x(object(arm.hand)).q;
         }
-        for d in arm.below_upper.iter().take(usize::from(arm.n_upper).min(MAX_DESC)).chain(&ex[0][..nx[0]]) {
+        for d in arm
+            .below_upper
+            .iter()
+            .take(usize::from(arm.n_upper).min(MAX_DESC))
+            .chain(&ex[0][..nx[0]])
+        {
             if u32::from(*d) >= n {
                 continue;
             }
@@ -1983,7 +2435,12 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
         let follow = f32::from_bits(SHOULDER.load(Ordering::Relaxed));
         if follow > 0.0 {
             let c = rd_x(object(arm.upper_parent)).t;
-            for d in arm.near.iter().take(usize::from(arm.n_near).min(MAX_NEAR)).filter(|d| u32::from(**d) < n) {
+            for d in arm
+                .near
+                .iter()
+                .take(usize::from(arm.n_near).min(MAX_NEAR))
+                .filter(|d| u32::from(**d) < n)
+            {
                 let at = object(*d);
                 let x = rd_x(at);
                 let weight = follow * shoulder_weight(x.t, s, e, c);
@@ -1994,7 +2451,12 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
                 }
             }
         }
-        for d in arm.below_fore.iter().take(usize::from(arm.n_fore).min(MAX_DESC)).chain(&ex[1][..nx[1]]) {
+        for d in arm
+            .below_fore
+            .iter()
+            .take(usize::from(arm.n_fore).min(MAX_DESC))
+            .chain(&ex[1][..nx[1]])
+        {
             if u32::from(*d) >= n {
                 continue;
             }
@@ -2004,7 +2466,10 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
             wr_t(at, bend.elbow + rotate(bend.fore, x.t - bend.elbow));
         }
         // The two bones' locals, from the objects as they are now.
-        for (i, (bone, parent)) in [(arm.upper, arm.upper_parent), (arm.fore, arm.fore_parent)].into_iter().enumerate() {
+        for (i, (bone, parent)) in [(arm.upper, arm.upper_parent), (arm.fore, arm.fore_parent)]
+            .into_iter()
+            .enumerate()
+        {
             let (p, o) = (rd_x(object(parent)), rd_x(object(bone)));
             let q = qmul(conj(p.q), o.q);
             wr_q(local(bone), q);
@@ -2028,7 +2493,10 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
         if let Some((along, thumb)) = want {
             let mut roots = [Vec3::new(0.0, 0.0, 0.0); MAX_ROOTS];
             let count = usize::from(arm.n_roots).min(MAX_ROOTS);
-            for (r, (b, k)) in roots.iter_mut().zip(arm.roots[..count].iter().zip(&arm.knuckles[..count])) {
+            for (r, (b, k)) in roots
+                .iter_mut()
+                .zip(arm.roots[..count].iter().zip(&arm.knuckles[..count]))
+            {
                 if u32::from(*b) < n && u32::from(*k) < n {
                     // The knuckle in the hand's axes: the finger's first bone, then its second.
                     let (first, second) = (rd_x(local(*b)), rd_x(local(*k)));
@@ -2047,7 +2515,12 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
             });
             match turn {
                 Some(turn) => {
-                    for d in arm.below_hand.iter().take(usize::from(arm.n_hand).min(MAX_DESC)).chain(&ex[2][..nx[2]]) {
+                    for d in arm
+                        .below_hand
+                        .iter()
+                        .take(usize::from(arm.n_hand).min(MAX_DESC))
+                        .chain(&ex[2][..nx[2]])
+                    {
                         if u32::from(*d) >= n {
                             continue;
                         }
@@ -2080,7 +2553,11 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
         if k == 1 {
             // For the shots' detour: the hand that holds the gun, the game's and this one.
             let flat = |x: Xform| [x.q[0], x.q[1], x.q[2], x.q[3], x.t.x, x.t.y, x.t.z];
-            HANDS.write(Hands { time_us: now, game: flat(hand_game), mine: flat(rd_x(object(arm.hand))) });
+            HANDS.write(Hands {
+                time_us: now,
+                game: flat(hand_game),
+                mine: flat(rd_x(object(arm.hand))),
+            });
         }
         wrote = true;
     }
@@ -2125,7 +2602,10 @@ unsafe fn install() -> Result<&'static str, String> {
         return Err("the function is already detoured by someone else".into());
     }
     if head != &PROLOGUE[..14] {
-        return Err(format!("unexpected code at the pose function: {:02x?}", head));
+        return Err(format!(
+            "unexpected code at the pose function: {:02x?}",
+            head
+        ));
     }
     type Alloc = unsafe extern "system" fn(*const c_void, usize, u32, u32) -> *mut u8;
     let alloc: Alloc = core::mem::transmute(proc("VirtualAlloc").ok_or("VirtualAlloc not found")?);
@@ -2136,12 +2616,26 @@ unsafe fn install() -> Result<&'static str, String> {
     }
     // jmp qword ptr [rip + (SLOT - 6)]
     let d = (SLOT - 6) as u32;
-    let code = [0xFF, 0x25, d as u8, (d >> 8) as u8, (d >> 16) as u8, (d >> 24) as u8];
+    let code = [
+        0xFF,
+        0x25,
+        d as u8,
+        (d >> 8) as u8,
+        (d >> 16) as u8,
+        (d >> 24) as u8,
+    ];
     core::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, code.len());
     core::ptr::write_volatile((page + SLOT) as *mut usize, detour as *const () as usize);
     core::ptr::write_volatile((page + MARK_AT) as *mut u64, MARK);
     static TRAMP_OUT: AtomicUsize = AtomicUsize::new(0);
-    let r = viper_rt::hooks::detour_prologue(base, size, POSE_RVA, &PROLOGUE, page as *const c_void, Some(&TRAMP_OUT));
+    let r = viper_rt::hooks::detour_prologue(
+        base,
+        size,
+        POSE_RVA,
+        &PROLOGUE,
+        page as *const c_void,
+        Some(&TRAMP_OUT),
+    );
     // The trampoline is published before the entry is patched, so live calls see it.
     let tramp = TRAMP_OUT.load(Ordering::Acquire);
     match r {
@@ -2162,10 +2656,27 @@ unsafe fn install() -> Result<&'static str, String> {
 /// the buffer in that order (0.9.2 log: 560 + 69 + 51 + 43 + 32 + 24 + 22 + 16 + 5 = 822). None
 /// when the counts do not add up to the active bones.
 unsafe fn sub_ranges(skel: usize) -> (u16, u16, [[u16; 2]; MAX_SUBS], String) {
-    let none = |why: String| (0, 0, [[0; 2]; MAX_SUBS], format!("; clothes' bones not told: {why}"));
-    let (primary, active, count) = (rd::<u32>(skel + nm::SKEL_PRIMARY_BONES), rd::<u32>(skel + nm::SKEL_ACTIVE_BONES), rd::<u32>(skel + nm::SKEL_NUM_SUB_SKELS) as usize);
-    if !(2..=MAX_SUBS + 1).contains(&count) || primary == 0 || active <= primary || active > MAX_BONES {
-        return none(format!("{count} sub-skeletons, {primary} primary and {active} active bones"));
+    let none = |why: String| {
+        (
+            0,
+            0,
+            [[0; 2]; MAX_SUBS],
+            format!("; clothes' bones not told: {why}"),
+        )
+    };
+    let (primary, active, count) = (
+        rd::<u32>(skel + nm::SKEL_PRIMARY_BONES),
+        rd::<u32>(skel + nm::SKEL_ACTIVE_BONES),
+        rd::<u32>(skel + nm::SKEL_NUM_SUB_SKELS) as usize,
+    );
+    if !(2..=MAX_SUBS + 1).contains(&count)
+        || primary == 0
+        || active <= primary
+        || active > MAX_BONES
+    {
+        return none(format!(
+            "{count} sub-skeletons, {primary} primary and {active} active bones"
+        ));
     }
     let mut subs = [[0u16; 2]; MAX_SUBS];
     let mut at = primary;
@@ -2178,7 +2689,9 @@ unsafe fn sub_ranges(skel: usize) -> (u16, u16, [[u16; 2]; MAX_SUBS], String) {
         let bones = u32::from(rd::<u16>(data + nm::SKEL_DATA_NUM_BONES));
         if k == 0 {
             if bones != primary {
-                return none(format!("the first sub-skeleton has {bones} bones, not the {primary} primary ones"));
+                return none(format!(
+                    "the first sub-skeleton has {bones} bones, not the {primary} primary ones"
+                ));
             }
             continue;
         }
@@ -2187,7 +2700,9 @@ unsafe fn sub_ranges(skel: usize) -> (u16, u16, [[u16; 2]; MAX_SUBS], String) {
         at += bones;
     }
     if at != active {
-        return none(format!("the sub-skeletons have {at} bones, the buffer {active}"));
+        return none(format!(
+            "the sub-skeletons have {at} bones, the buffer {active}"
+        ));
     }
     (primary as u16, (count - 1) as u16, subs, note)
 }
@@ -2213,7 +2728,11 @@ unsafe fn parents_by_local(buf: usize, n: usize, i: usize) -> ([u16; 4], usize, 
             count += 1;
         }
     }
-    (found, count, pt.length() < 0.003 && libm::fabsf(pq[3]) > 0.9995)
+    (
+        found,
+        count,
+        pt.length() < 0.003 && libm::fabsf(pq[3]) > 0.9995,
+    )
 }
 
 /// The clothes' bones that hang from the arms join the arms' lists, so that they turn with
@@ -2227,14 +2746,24 @@ unsafe fn parents_by_local(buf: usize, n: usize, i: usize) -> ([u16; 4], usize, 
 ///   is below those.
 ///
 /// Returns a note for the log.
-unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16, subs: &[[u16; 2]; MAX_SUBS]) -> String {
+unsafe fn clothes_bind(
+    skel: usize,
+    arms: &mut [Arm; 2],
+    first: u16,
+    n_subs: u16,
+    subs: &[[u16; 2]; MAX_SUBS],
+) -> String {
     let n = rd::<u32>(skel + nm::SKEL_ACTIVE_BONES).min(MAX_BONES) as usize;
     let buf: usize = rd(skel + nm::SKEL_BUFFER);
     let first = usize::from(first);
     if CLOTHES.load(Ordering::Relaxed) == 0 || n_subs == 0 {
         return String::from("; clothes' bones: none taken");
     }
-    if n == 0 || n - first.min(n) > MAX_CLOTH || !plausible(buf) || !readable(buf, (2 * n + 1) * nm::TRANSFORM_V_SIZE) {
+    if n == 0
+        || n - first.min(n) > MAX_CLOTH
+        || !plausible(buf)
+        || !readable(buf, (2 * n + 1) * nm::TRANSFORM_V_SIZE)
+    {
         return String::from("; clothes' bones: the bone buffer cannot be read");
     }
     let place = |i: usize| rd_x(buf + (n + 1 + i) * nm::TRANSFORM_V_SIZE).t;
@@ -2243,7 +2772,9 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
     let lists = *arms;
     let code_of = |b: u16| -> u8 {
         for (k, arm) in lists.iter().enumerate().filter(|(_, a)| a.ok != 0) {
-            let has = |list: &[u16; MAX_DESC], count: u16| list[..usize::from(count).min(MAX_DESC)].contains(&b);
+            let has = |list: &[u16; MAX_DESC], count: u16| {
+                list[..usize::from(count).min(MAX_DESC)].contains(&b)
+            };
             if has(&arm.below_hand, arm.n_hand) {
                 return 3 + 3 * k as u8;
             } else if has(&arm.below_fore, arm.n_fore) {
@@ -2265,7 +2796,11 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
         // By their parents.
         for i in start..start + count {
             let (found, k, _) = parents_by_local(buf, n, i);
-            goes[i - first] = found[..k.min(found.len())].iter().map(|b| code_of(*b)).find(|c| *c != 0).unwrap_or(0);
+            goes[i - first] = found[..k.min(found.len())]
+                .iter()
+                .map(|b| code_of(*b))
+                .find(|c| *c != 0)
+                .unwrap_or(0);
         }
         // The others, by the nearest of the sub-skeleton that has one.
         for i in start..start + count {
@@ -2281,7 +2816,10 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
             let code = goes[j - first];
             goes[i - first] = code | 0x80;
             let (found, k, _) = parents_by_local(buf, n, i);
-            for b in found[..k.min(found.len())].iter().filter(|b| usize::from(**b) < first && code_of(**b) == 0) {
+            for b in found[..k.min(found.len())]
+                .iter()
+                .filter(|b| usize::from(**b) < first && code_of(**b) == 0)
+            {
                 if !outer[..n_outer].iter().any(|(o, _)| o == b) && n_outer < MAX_OUTER {
                     outer[n_outer] = (*b, code);
                     n_outer += 1;
@@ -2291,7 +2829,11 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
     }
     // What is below those bones of the body.
     let data: usize = rd(skel + nm::SKEL_DATA_ARRAY);
-    let parents: usize = if plausible(data) { rd(data + nm::SKEL_DATA_PARENTS) } else { 0 };
+    let parents: usize = if plausible(data) {
+        rd(data + nm::SKEL_DATA_PARENTS)
+    } else {
+        0
+    };
     if plausible(parents) && readable(parents, 2 * first.max(1)) {
         let tops = n_outer;
         for b in 0..first as u16 {
@@ -2301,7 +2843,10 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
                     break;
                 }
                 if let Some((_, code)) = outer[..tops].iter().find(|(o, _)| i32::from(*o) == i) {
-                    if code_of(b) == 0 && !outer[..n_outer].iter().any(|(o, _)| *o == b) && n_outer < MAX_OUTER {
+                    if code_of(b) == 0
+                        && !outer[..n_outer].iter().any(|(o, _)| *o == b)
+                        && n_outer < MAX_OUTER
+                    {
                         outer[n_outer] = (b, *code);
                         n_outer += 1;
                     }
@@ -2312,7 +2857,9 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
         }
     }
     // Into the lists.
-    let mut note = String::from("; clothes' bones with the arms (u upper arm, f forearm, h hand; ~ by a bone beside it):");
+    let mut note = String::from(
+        "; clothes' bones with the arms (u upper arm, f forearm, h hand; ~ by a bone beside it):",
+    );
     let mut full = false;
     let mut add = |arms: &mut [Arm; 2], bone: u16, code: u8| {
         let (k, part) = (usize::from((code & 0x7F) - 1) / 3, ((code & 0x7F) - 1) % 3);
@@ -2337,7 +2884,11 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
     };
     for (j, code) in goes.iter().enumerate().filter(|(_, c)| **c != 0) {
         let (side, part) = add(arms, (first + j) as u16, *code);
-        note.push_str(&format!(" {}{}{side}{part}", first + j, if code & 0x80 != 0 { "~" } else { "" }));
+        note.push_str(&format!(
+            " {}{}{side}{part}",
+            first + j,
+            if code & 0x80 != 0 { "~" } else { "" }
+        ));
     }
     note.push_str("; the body's bones they hang from, outside the arms:");
     for (b, code) in &outer[..n_outer] {
@@ -2355,7 +2906,11 @@ unsafe fn clothes_bind(skel: usize, arms: &mut [Arm; 2], first: u16, n_subs: u16
 pub fn to_stretch(p: Vec3, a: Vec3, b: Vec3) -> (f32, f32) {
     let ab = b - a;
     let len2 = ab.dot(ab);
-    let f = if len2 > 1.0e-9 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let f = if len2 > 1.0e-9 {
+        ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     ((p - (a + ab * f)).length(), f)
 }
 
@@ -2397,7 +2952,12 @@ pub fn objects_from(locals: &[Xform], parents: &[i32]) -> Vec<Option<Xform>> {
 /// it lies along in the rest pose) and how far (m) that place moved between the two poses:
 /// next to nothing for a bone the arm carries, as far as the arm went for one that stays with
 /// the body.
-pub fn rides_on(rest_arm: &[Xform; 3], now_arm: &[Xform; 3], rest: Vec3, now: Vec3) -> Option<(usize, f32)> {
+pub fn rides_on(
+    rest_arm: &[Xform; 3],
+    now_arm: &[Xform; 3],
+    rest: Vec3,
+    now: Vec3,
+) -> Option<(usize, f32)> {
     let [s, e, w] = [rest_arm[0].t, rest_arm[1].t, rest_arm[2].t];
     let tip = w + unit(w - e).map_or(Vec3::new(0.0, 0.0, 0.0), |d| d * HAND_M);
     let (du, fu) = to_stretch(rest, s, e);
@@ -2409,7 +2969,10 @@ pub fn rides_on(rest_arm: &[Xform; 3], now_arm: &[Xform; 3], rest: Vec3, now: Ve
     let place = |bone: &Xform, p: Vec3| rotate(conj(bone.q), p - bone.t);
     let off = [0, 1, 2].map(|i| (place(&rest_arm[i], rest) - place(&now_arm[i], now)).length());
     let best = off.iter().fold(f32::INFINITY, |a, b| a.min(*b));
-    (0..3).filter(|i| off[*i] <= best + 0.01).min_by(|a, b| along[*a].total_cmp(&along[*b])).map(|i| (i, off[i]))
+    (0..3)
+        .filter(|i| off[*i] <= best + 0.01)
+        .min_by(|a, b| along[*a].total_cmp(&along[*b]))
+        .map(|i| (i, off[i]))
 }
 
 /// Every bone's default place below its parent and its parent, from the skeleton's data (the
@@ -2446,7 +3009,15 @@ unsafe fn rest_locals(skel: usize, n: usize) -> Option<(Vec<Xform>, Vec<i32>)> {
     if n > primary && (!plausible(extra) || !readable(extra, 2 * (n - primary))) {
         return None;
     }
-    let parents = (0..n).map(|i| i32::from(if i < primary { rd::<i16>(table + 2 * i) } else { rd::<i16>(extra + 2 * (i - primary)) })).collect();
+    let parents = (0..n)
+        .map(|i| {
+            i32::from(if i < primary {
+                rd::<i16>(table + 2 * i)
+            } else {
+                rd::<i16>(extra + 2 * (i - primary))
+            })
+        })
+        .collect();
     Some((locals, parents))
 }
 
@@ -2531,7 +3102,9 @@ unsafe fn rest_bind(skel: usize, arms: &mut [Arm; 2]) -> String {
             *slot = i as u16;
             i = parents[i as usize];
         }
-        let has = |list: &[u16], count: u16, b: u16| list[..usize::from(count).min(list.len())].contains(&b);
+        let has = |list: &[u16], count: u16, b: u16| {
+            list[..usize::from(count).min(list.len())].contains(&b)
+        };
         // For the log: what is near the arm as the game has it now and is not in its lists
         // (with the arm hanging, the thigh's bones too).
         let [ns, ne, nw] = [now_arm[0].t, now_arm[1].t, now_arm[2].t];
@@ -2540,36 +3113,63 @@ unsafe fn rest_bind(skel: usize, arms: &mut [Arm; 2]) -> String {
         about.push_str(&format!(" near the {side} arm now, outside both arms' lists (bone<parent, cm from the arm's line; u f h the nearest part):"));
         for (b, parent) in parents.iter().enumerate() {
             let b16 = b as u16;
-            if has(&arm.below_upper, arm.n_upper, b16) || has(&arm.near, arm.n_near, b16) || above.contains(&b16) {
+            if has(&arm.below_upper, arm.n_upper, b16)
+                || has(&arm.near, arm.n_near, b16)
+                || above.contains(&b16)
+            {
                 continue;
             }
-            if other.ok != 0 && (has(&other.below_upper, other.n_upper, b16) || has(&other.near, other.n_near, b16)) {
+            if other.ok != 0
+                && (has(&other.below_upper, other.n_upper, b16)
+                    || has(&other.near, other.n_near, b16))
+            {
                 continue;
             }
             let p = now(b).t;
             let (du, fu) = to_stretch(p, ns, ne);
-            let d = [if fu >= ON_ARM_FROM { du } else { f32::INFINITY }, to_stretch(p, ne, nw).0, to_stretch(p, nw, tip).0];
+            let d = [
+                if fu >= ON_ARM_FROM { du } else { f32::INFINITY },
+                to_stretch(p, ne, nw).0,
+                to_stretch(p, nw, tip).0,
+            ];
             let part = (0..3).min_by(|x, y| d[*x].total_cmp(&d[*y])).unwrap_or(0);
             if d[part] <= NEAR_NOW_M {
                 near_now += 1;
                 if near_now <= MAX_LOOSE {
-                    about.push_str(&format!(" {b}<{parent}{}{:.0}", ["u", "f", "h"][part], d[part] * 100.0));
+                    about.push_str(&format!(
+                        " {b}<{parent}{}{:.0}",
+                        ["u", "f", "h"][part],
+                        d[part] * 100.0
+                    ));
                 }
             }
         }
         about.push_str(&format!(" ({near_now} in all);"));
         if turned < MIN_TURN_DEG {
-            about.push_str(&format!(" (too near its rest pose to tell what the {side} arm carries);"));
+            about.push_str(&format!(
+                " (too near its rest pose to tell what the {side} arm carries);"
+            ));
             continue;
         }
         for b in 0..n {
             let b16 = b as u16;
-            if has(&arm.below_upper, arm.n_upper, b16) || has(&arm.near, arm.n_near, b16) || above.contains(&b16) || (other.ok != 0 && has(&other.below_upper, other.n_upper, b16)) {
+            if has(&arm.below_upper, arm.n_upper, b16)
+                || has(&arm.near, arm.n_near, b16)
+                || above.contains(&b16)
+                || (other.ok != 0 && has(&other.below_upper, other.n_upper, b16))
+            {
                 continue;
             }
             let Some(r) = rest[b] else { continue };
-            let Some((part, off)) = rides_on(&rest_arm, &now_arm, r.t, now(b).t) else { continue };
-            let label = format!(" {b}<{}{side}{}{:.0}", parents[b], ["u", "f", "h"][part], off * 100.0);
+            let Some((part, off)) = rides_on(&rest_arm, &now_arm, r.t, now(b).t) else {
+                continue;
+            };
+            let label = format!(
+                " {b}<{}{side}{}{:.0}",
+                parents[b],
+                ["u", "f", "h"][part],
+                off * 100.0
+            );
             if off <= CARRIED_M {
                 full |= !join(&mut arms[k], b16, part);
                 taken += 1;
@@ -2585,7 +3185,9 @@ unsafe fn rest_bind(skel: usize, arms: &mut [Arm; 2]) -> String {
     if taken == 0 {
         note.push_str(" none");
     }
-    note.push_str(&format!("; near an arm in the rest pose but not carried by it ({n_loose}):{loose}"));
+    note.push_str(&format!(
+        "; near an arm in the rest pose but not carried by it ({n_loose}):{loose}"
+    ));
     if full {
         note.push_str("; (a list is full: some were left out)");
     }
@@ -2604,7 +3206,11 @@ unsafe fn rest_bind(skel: usize, arms: &mut [Arm; 2]) -> String {
                 if silent <= 32 {
                     told.push_str(&format!(" {i}<{parent}"));
                 }
-            } else if found[..k.min(found.len())].iter().any(|f| i32::from(*f) == *parent) || k > found.len() {
+            } else if found[..k.min(found.len())]
+                .iter()
+                .any(|f| i32::from(*f) == *parent)
+                || k > found.len()
+            {
                 agree += 1;
             } else {
                 differ += 1;
@@ -2622,7 +3228,12 @@ unsafe fn rest_bind(skel: usize, arms: &mut [Arm; 2]) -> String {
 /// place and turn in the part's axes, and the part's far end and turn in the axes of the bone's
 /// parent, both against the first look. A bone carried by the part keeps the first while the
 /// second changes; a bone of the torso that the arm merely passes does not.
-fn follow_look(t: &mut Track, n: usize, object: &dyn Fn(usize) -> Xform, segs: &[Option<(Xform, Vec3)>; SEGS]) {
+fn follow_look(
+    t: &mut Track,
+    n: usize,
+    object: &dyn Fn(usize) -> Xform,
+    segs: &[Option<(Xform, Vec3)>; SEGS],
+) {
     let n = n.min(TRACK_BONES);
     let arr = |v: Vec3| [v.x, v.y, v.z];
     let far = |a: [f32; 3], b: [f32; 3]| Vec3::new(a[0] - b[0], a[1] - b[1], a[2] - b[2]).length();
@@ -2692,7 +3303,8 @@ fn follow_judge(p: &Pair) -> Option<(bool, f32, f32, f32, f32)> {
     }
     let deg = |v: f32| 2.0 * libm::acosf((1.0 - v).clamp(-1.0, 1.0)).to_degrees();
     let (r, turned) = (deg(p.rdev), deg(p.turn));
-    let ok = p.dev <= FOLLOW_KEEP_M.max(FOLLOW_KEEP * p.moved) && r <= FOLLOW_KEEP_DEG.max(FOLLOW_TURN * turned);
+    let ok = p.dev <= FOLLOW_KEEP_M.max(FOLLOW_KEEP * p.moved)
+        && r <= FOLLOW_KEEP_DEG.max(FOLLOW_TURN * turned);
     Some((ok, p.dev, p.moved, r, turned))
 }
 
@@ -2711,7 +3323,9 @@ fn follow_part(t: &Track, b: usize) -> Option<usize> {
         if let Some((true, dev, ..)) = follow_judge(p) {
             let better = match best {
                 None => true,
-                Some((_, bd, bdist)) => dev + 0.005 < bd || ((dev - bd).abs() <= 0.005 && p.d < bdist),
+                Some((_, bd, bdist)) => {
+                    dev + 0.005 < bd || ((dev - bd).abs() <= 0.005 && p.d < bdist)
+                }
             };
             if better {
                 best = Some((j, dev, p.d));
@@ -2771,20 +3385,41 @@ unsafe fn follow_reset(t: &mut Track, skel: usize, rig: &Rig, n: u32, sig: usize
     let count = n as usize;
     let primary = rd::<u32>(skel + nm::SKEL_PRIMARY_BONES) as usize;
     let body: usize = rd(skel + nm::SKEL_DATA_ARRAY);
-    if count == 0 || count > TRACK_BONES || primary == 0 || primary > count || !plausible(body) || !readable(body, nm::SKEL_DATA_PARENTS + 8) {
+    if count == 0
+        || count > TRACK_BONES
+        || primary == 0
+        || primary > count
+        || !plausible(body)
+        || !readable(body, nm::SKEL_DATA_PARENTS + 8)
+    {
         return;
     }
     let table: usize = rd(body + nm::SKEL_DATA_PARENTS);
     let extra: usize = rd(skel + SKEL_EXTRA_PARENTS);
-    if !plausible(table) || !readable(table, 2 * primary) || (count > primary && (!plausible(extra) || !readable(extra, 2 * (count - primary)))) {
+    if !plausible(table)
+        || !readable(table, 2 * primary)
+        || (count > primary && (!plausible(extra) || !readable(extra, 2 * (count - primary))))
+    {
         return;
     }
     for b in 0..count {
-        let p = if b < primary { rd::<i16>(table + 2 * b) } else { rd::<i16>(extra + 2 * (b - primary)) };
-        t.up[b] = if p >= 0 && (p as usize) < count && p as usize != b { p as u16 + 1 } else { 0 };
+        let p = if b < primary {
+            rd::<i16>(table + 2 * b)
+        } else {
+            rd::<i16>(extra + 2 * (b - primary))
+        };
+        t.up[b] = if p >= 0 && (p as usize) < count && p as usize != b {
+            p as u16 + 1
+        } else {
+            0
+        };
     }
     for arm in rig.arms.iter().filter(|a| a.ok != 0) {
-        let lists = arm.below_upper.iter().take(usize::from(arm.n_upper).min(MAX_DESC)).chain(arm.near.iter().take(usize::from(arm.n_near).min(MAX_NEAR)));
+        let lists = arm
+            .below_upper
+            .iter()
+            .take(usize::from(arm.n_upper).min(MAX_DESC))
+            .chain(arm.near.iter().take(usize::from(arm.n_near).min(MAX_NEAR)));
         for b in lists.map(|b| usize::from(*b)).filter(|b| *b < count) {
             t.dead[b] = LISTED;
         }
@@ -2820,10 +3455,18 @@ unsafe fn follow_step(skel: usize, rig: &Rig, n: u32, buf: usize) {
         let object = |i: usize| rd_x(buf + (n as usize + 1 + i) * nm::TRANSFORM_V_SIZE);
         let mut segs: [Option<(Xform, Vec3)>; SEGS] = [None; SEGS];
         for (k, arm) in rig.arms.iter().enumerate() {
-            if arm.ok == 0 || [arm.upper, arm.fore, arm.hand].iter().any(|b| u32::from(*b) >= n) {
+            if arm.ok == 0
+                || [arm.upper, arm.fore, arm.hand]
+                    .iter()
+                    .any(|b| u32::from(*b) >= n)
+            {
                 continue;
             }
-            let (u, f, h) = (object(usize::from(arm.upper)), object(usize::from(arm.fore)), object(usize::from(arm.hand)));
+            let (u, f, h) = (
+                object(usize::from(arm.upper)),
+                object(usize::from(arm.fore)),
+                object(usize::from(arm.hand)),
+            );
             // The hand's far end: a hand's length along its own x (its fingers' way).
             segs[3 * k] = Some((u, f.t));
             segs[3 * k + 1] = Some((f, h.t));
@@ -2832,7 +3475,14 @@ unsafe fn follow_step(skel: usize, rig: &Rig, n: u32, buf: usize) {
         follow_look(t, n as usize, &object, &segs);
         if t.looks % 16 == 0 {
             let (bone, seg, count, direct) = follow_find(t);
-            let found = Extra { skel, bones: n, n: count as u32, direct: direct as u32, bone, seg };
+            let found = Extra {
+                skel,
+                bones: n,
+                n: count as u32,
+                direct: direct as u32,
+                bone,
+                seg,
+            };
             if EXTRA.read() != Some(found) {
                 EXTRA.write(found);
             }
@@ -2917,14 +3567,23 @@ unsafe fn signature(skel: usize) -> usize {
 /// For the log, from the pose as the game made it (before this skeleton is written to): per
 /// clothes' bone, the bone its local entry is told from ([`parents_by_local`]): `i<p`; `i<r`:
 /// the root entry; `i<?`: no bone is there; `+n`: n more bones are there too.
-unsafe fn hierarchy_note(skel: usize, first: u16, n_subs: u16, subs: &[[u16; 2]; MAX_SUBS]) -> String {
+unsafe fn hierarchy_note(
+    skel: usize,
+    first: u16,
+    n_subs: u16,
+    subs: &[[u16; 2]; MAX_SUBS],
+) -> String {
     let n = rd::<u32>(skel + nm::SKEL_ACTIVE_BONES).min(MAX_BONES) as usize;
     let buf: usize = rd(skel + nm::SKEL_BUFFER);
     if n == 0 || !plausible(buf) || !readable(buf, (2 * n + 1) * nm::TRANSFORM_V_SIZE) {
         return String::from("vr arms: parents: the bone buffer cannot be read");
     }
     let mut s = String::from("vr arms: parents of the clothes' bones (by their local entries):");
-    for (si, sub) in subs.iter().take(usize::from(n_subs).min(MAX_SUBS)).enumerate() {
+    for (si, sub) in subs
+        .iter()
+        .take(usize::from(n_subs).min(MAX_SUBS))
+        .enumerate()
+    {
         let (start, count) = (usize::from(sub[0]), usize::from(sub[1]));
         if start < usize::from(first) || start + count > n {
             continue;
@@ -2946,14 +3605,24 @@ unsafe fn hierarchy_note(skel: usize, first: u16, n_subs: u16, subs: &[[u16; 2];
 /// For the log: the skeleton's counts and first fields, `clothes` (the note of [`sub_ranges`]),
 /// and the bones past the primary ones (the clothes'): each one's place in the ped's axes.
 unsafe fn bones_note(skel: usize, clothes: &str) -> String {
-    let (primary, total, active) = (rd::<u32>(skel + nm::SKEL_PRIMARY_BONES), rd::<u32>(skel + nm::SKEL_TOTAL_BONES), rd::<u32>(skel + nm::SKEL_ACTIVE_BONES));
-    let mut s = format!("vr arms: bones: primary {primary}, total {total}, active {active}, sub-skeletons {}", rd::<u32>(skel + nm::SKEL_NUM_SUB_SKELS));
+    let (primary, total, active) = (
+        rd::<u32>(skel + nm::SKEL_PRIMARY_BONES),
+        rd::<u32>(skel + nm::SKEL_TOTAL_BONES),
+        rd::<u32>(skel + nm::SKEL_ACTIVE_BONES),
+    );
+    let mut s = format!(
+        "vr arms: bones: primary {primary}, total {total}, active {active}, sub-skeletons {}",
+        rd::<u32>(skel + nm::SKEL_NUM_SUB_SKELS)
+    );
     s.push_str("; skeleton fields:");
     for off in (0..0x60usize).step_by(8) {
         let v: usize = rd(skel + off);
         s.push_str(&format!(" +{off:#x} {v:#x}"));
         if plausible(v) && readable(v, nm::SKEL_DATA_NUM_BONES + 2) {
-            s.push_str(&format!(" (as data: {} bones)", rd::<u16>(v + nm::SKEL_DATA_NUM_BONES)));
+            s.push_str(&format!(
+                " (as data: {} bones)",
+                rd::<u16>(v + nm::SKEL_DATA_NUM_BONES)
+            ));
         }
     }
     s.push_str(clothes);
@@ -2979,7 +3648,8 @@ unsafe fn bones_note(skel: usize, clothes: &str) -> String {
 unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String> {
     type BoneIndex = extern "C" fn(usize, u32, *mut i32) -> bool;
     // SAFETY: verified site; signature as documented.
-    let index: BoneIndex = core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
+    let index: BoneIndex =
+        core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
     let data: usize = rd(skel + nm::SKEL_DATA_ARRAY);
     if !plausible(data) {
         return Err("no skeleton data".into());
@@ -2993,7 +3663,9 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
     for (slot, id) in found.iter_mut().zip(ids) {
         let mut i = -1i32;
         if !index(skel, id, &mut i) || i < 0 || i as u32 >= primary {
-            return Err(format!("bone {id:#x} is not in the skeleton (primary bones {primary})"));
+            return Err(format!(
+                "bone {id:#x} is not in the skeleton (primary bones {primary})"
+            ));
         }
         *slot = i as u16;
     }
@@ -3028,8 +3700,12 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
     };
     let (below_upper, n_upper) = below(upper)?;
     let (below_fore, n_fore) = below(fore)?;
-    if !below_upper[..usize::from(n_upper)].contains(&fore) || !below_fore[..usize::from(n_fore)].contains(&hand) {
-        return Err("the forearm is not below the upper arm, or the hand not below the forearm".into());
+    if !below_upper[..usize::from(n_upper)].contains(&fore)
+        || !below_fore[..usize::from(n_fore)].contains(&hand)
+    {
+        return Err(
+            "the forearm is not below the upper arm, or the hand not below the forearm".into(),
+        );
     }
     let hp = parent(hand);
     if hp < 0 {
@@ -3060,16 +3736,37 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
     };
     // The hand's children; those with two or more bones below them, one after another, are the
     // fingers.
-    let (mut roots, mut knuckles, mut chains, mut n_roots) = ([0u16; MAX_ROOTS], [0u16; MAX_ROOTS], [0usize; MAX_ROOTS], 0usize);
+    let (mut roots, mut knuckles, mut chains, mut n_roots) = (
+        [0u16; MAX_ROOTS],
+        [0u16; MAX_ROOTS],
+        [0usize; MAX_ROOTS],
+        0usize,
+    );
     let in_hand = &below_hand[..usize::from(n_hand)];
-    let depth = |c: u16| in_hand.iter().filter_map(|d| steps(*d, c)).max().unwrap_or(0);
+    let depth = |c: u16| {
+        in_hand
+            .iter()
+            .filter_map(|d| steps(*d, c))
+            .max()
+            .unwrap_or(0)
+    };
     let mut note = String::new();
-    note.push_str(&format!("hand {hand} (parent {hp}, {n_hand} bones) has children:"));
-    for c in in_hand.iter().copied().filter(|c| i32::from(parent(*c)) == i32::from(hand)) {
+    note.push_str(&format!(
+        "hand {hand} (parent {hp}, {n_hand} bones) has children:"
+    ));
+    for c in in_hand
+        .iter()
+        .copied()
+        .filter(|c| i32::from(parent(*c)) == i32::from(hand))
+    {
         let deep = depth(c);
         note.push_str(&format!(" {c} (chain of {}){}", deep + 1, place(c)));
         // The next bone of the chain: the child with the most bones below it, one after another.
-        let next = in_hand.iter().copied().filter(|d| i32::from(parent(*d)) == i32::from(c)).max_by_key(|d| depth(*d));
+        let next = in_hand
+            .iter()
+            .copied()
+            .filter(|d| i32::from(parent(*d)) == i32::from(c))
+            .max_by_key(|d| depth(*d));
         if let (true, Some(k)) = (deep >= 2 && n_roots < MAX_ROOTS, next) {
             (roots[n_roots], knuckles[n_roots], chains[n_roots]) = (c, k, deep);
             n_roots += 1;
@@ -3080,9 +3777,16 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
     // The thumb: the one finger whose chain is shorter than the others'.
     let shortest = chains[..n_roots].iter().copied().min().unwrap_or(0);
     let short = || (0..n_roots).filter(|i| chains[*i] == shortest);
-    let thumb = if n_roots == 5 && short().count() == 1 { short().next().map_or(u16::MAX, |i| i as u16) } else { u16::MAX };
+    let thumb = if n_roots == 5 && short().count() == 1 {
+        short().next().map_or(u16::MAX, |i| i as u16)
+    } else {
+        u16::MAX
+    };
     if thumb != u16::MAX {
-        note.push_str(&format!(" thumb by its chain: {};", roots[usize::from(thumb)]));
+        note.push_str(&format!(
+            " thumb by its chain: {};",
+            roots[usize::from(thumb)]
+        ));
     }
     // The shoulder: what else hangs from the upper arm's parent. Those with bones below them
     // turn with the upper arm (their place from the shoulder is in the note).
@@ -3091,12 +3795,16 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
         if !plausible(buf) || u32::from(b) >= active || u32::from(upper) >= active {
             return String::new();
         }
-        let object = |i: u16| rd_x(buf + (active as usize + 1 + usize::from(i)) * nm::TRANSFORM_V_SIZE).t;
+        let object =
+            |i: u16| rd_x(buf + (active as usize + 1 + usize::from(i)) * nm::TRANSFORM_V_SIZE).t;
         let d = object(b) - object(upper);
         format!(" ({:+.2}, {:+.2}, {:+.2})", d.x, d.y, d.z)
     };
     let (mut near, mut n_near, mut n_near_tops) = ([0u16; MAX_NEAR], 0usize, 0usize);
-    note.push_str(&format!(" bone {up} (parent {}) has children:", parent(up as u16)));
+    note.push_str(&format!(
+        " bone {up} (parent {}) has children:",
+        parent(up as u16)
+    ));
     let mut tops = [0u16; 8];
     for c in (0..bones as u16).filter(|c| i32::from(parent(*c)) == i32::from(up)) {
         let size = (0..bones as u16).filter(|d| steps(*d, c).is_some()).count();
@@ -3113,7 +3821,10 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
     }
     let mut whole = true;
     for t in &tops[..n_near_tops] {
-        note.push_str(&format!(" beside the arm, from the shoulder: {t}{}", from_shoulder(*t)));
+        note.push_str(&format!(
+            " beside the arm, from the shoulder: {t}{}",
+            from_shoulder(*t)
+        ));
         for d in (0..bones as u16).filter(|d| *d != *t && steps(*d, *t).is_some()) {
             note.push_str(&format!(", {d} below {}{}", parent(d), from_shoulder(d)));
             if n_near < MAX_NEAR {
@@ -3128,7 +3839,9 @@ unsafe fn arm_bones(skel: usize, ids: [u32; 3]) -> Result<(Arm, String), String>
     if !whole {
         // A part of a group turned and the rest not would tear it: none then.
         n_near = 0;
-        note.push_str(&format!(" more than {MAX_NEAR} bones beside the arm: they are left as they are;"));
+        note.push_str(&format!(
+            " more than {MAX_NEAR} bones beside the arm: they are left as they are;"
+        ));
     }
     let arm = Arm {
         ok: 1,
@@ -3167,8 +3880,10 @@ pub unsafe fn prepare(ped: usize) -> Option<String> {
     type GetSkeleton = extern "C" fn(usize) -> usize;
     type BoneIndex = extern "C" fn(usize, u32, *mut i32) -> bool;
     // SAFETY: verified sites; signatures as documented.
-    let get: GetSkeleton = core::mem::transmute::<usize, GetSkeleton>(game_addr(g::CPED_GET_SKELETON.rva));
-    let index: BoneIndex = core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
+    let get: GetSkeleton =
+        core::mem::transmute::<usize, GetSkeleton>(game_addr(g::CPED_GET_SKELETON.rva));
+    let index: BoneIndex =
+        core::mem::transmute::<usize, BoneIndex>(game_addr(g::SKEL_CONVERT_BONE_ID_TO_IDX.rva));
     let skel = get(ped);
     if !plausible(skel) {
         return None;
@@ -3190,8 +3905,14 @@ pub unsafe fn prepare(ped: usize) -> Option<String> {
         return Some("vr arms: no head bone in the player's skeleton".into());
     }
     let sides = [
-        ("left", [nm::BONE_L_UPPER_ARM, nm::BONE_L_FOREARM, nm::BONE_L_HAND]),
-        ("right", [nm::BONE_R_UPPER_ARM, nm::BONE_R_FOREARM, nm::BONE_R_HAND]),
+        (
+            "left",
+            [nm::BONE_L_UPPER_ARM, nm::BONE_L_FOREARM, nm::BONE_L_HAND],
+        ),
+        (
+            "right",
+            [nm::BONE_R_UPPER_ARM, nm::BONE_R_FOREARM, nm::BONE_R_HAND],
+        ),
     ];
     let mut line = format!("vr arms: skeleton {skel:#x}, head bone {h}");
     let mut arms = [Arm::NONE; 2];
@@ -3212,7 +3933,12 @@ pub unsafe fn prepare(ped: usize) -> Option<String> {
     let hierarchy = hierarchy_note(skel, first_cloth, n_subs, &subs);
     clothes.push_str(&clothes_bind(skel, &mut arms, first_cloth, n_subs, &subs));
     let riders = rest_bind(skel, &mut arms);
-    RIG.write(Rig { skel, head: h as u16, arms, bones: rd::<u32>(skel + nm::SKEL_ACTIVE_BONES) });
+    RIG.write(Rig {
+        skel,
+        head: h as u16,
+        arms,
+        bones: rd::<u32>(skel + nm::SKEL_ACTIVE_BONES),
+    });
     SIG.store(sig, Ordering::Release);
     BODY_DATA.store(rd::<usize>(skel + nm::SKEL_DATA_ARRAY), Ordering::Relaxed);
     SKEL.store(skel, Ordering::Release);
@@ -3365,7 +4091,21 @@ pub fn set_hand_move(on: bool) {
 
 /// The shots' counts start again (when `hand_aim` changes).
 pub fn reset_vector_counts() {
-    for c in [&V_CALLS, &V_MINE, &V_GUN, &V_ALREADY, &V_NO_ARM, &V_FAILED, &V_MOVED, &V_FAR, &V_NO_HANDS].into_iter().chain(&V_LAST).chain(&V_UP) {
+    for c in [
+        &V_CALLS,
+        &V_MINE,
+        &V_GUN,
+        &V_ALREADY,
+        &V_NO_ARM,
+        &V_FAILED,
+        &V_MOVED,
+        &V_FAR,
+        &V_NO_HANDS,
+    ]
+    .into_iter()
+    .chain(&V_LAST)
+    .chain(&V_UP)
+    {
         c.store(0, Ordering::Relaxed);
     }
     SHOT.write(Shot::NONE);
@@ -3379,7 +4119,17 @@ pub fn model_allowed() -> bool {
 
 /// The model detour's counts start again (when its way changes).
 pub fn reset_model_counts() {
-    for c in [&M_CALLS, &M_FED, &M_ALREADY, &M_STALE, &M_NONE, &M_ODD, &M_SKIPPED, &M_RESTORED, &M_OTHER_FRAME] {
+    for c in [
+        &M_CALLS,
+        &M_FED,
+        &M_ALREADY,
+        &M_STALE,
+        &M_NONE,
+        &M_ODD,
+        &M_SKIPPED,
+        &M_RESTORED,
+        &M_OTHER_FRAME,
+    ] {
         c.store(0, Ordering::Relaxed);
     }
 }
@@ -3393,7 +4143,15 @@ pub fn set_arm_follow(on: bool) {
 /// How much of their part of the upper arm's turn the shoulder's helper bones take
 /// ([`shoulder_weight`]): 0 none, 1 all of it.
 pub fn set_shoulder_follow(f: f32) {
-    SHOULDER.store(if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 }.to_bits(), Ordering::Relaxed);
+    SHOULDER.store(
+        if f.is_finite() {
+            f.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+        .to_bits(),
+        Ordering::Relaxed,
+    );
 }
 
 /// The turned arm bones' rotations also go into the animation's frame, or only into the
@@ -3409,7 +4167,9 @@ pub fn set_frame_write(on: bool) {
 /// # Safety
 /// Reads the game's skeleton.
 pub unsafe fn watch_places() -> Option<(usize, usize)> {
-    let rig = RIG.read().filter(|r| r.skel != 0 && r.skel == SKEL.load(Ordering::Acquire))?;
+    let rig = RIG
+        .read()
+        .filter(|r| r.skel != 0 && r.skel == SKEL.load(Ordering::Acquire))?;
     let arm = rig.arms[1];
     let (frame, map) = (FRAME.load(Ordering::Relaxed), MAP.load(Ordering::Relaxed));
     if arm.ok == 0 || !plausible(frame) || !plausible(map) {
@@ -3420,14 +4180,23 @@ pub unsafe fn watch_places() -> Option<(usize, usize)> {
     if n != rig.bones as usize || !plausible(buf) {
         return None;
     }
-    let dof = frame + usize::from(rd::<u16>(map + usize::from(arm.upper) * FRAME_ENTRY + 2) & 0x7FFF) * 4;
+    let dof =
+        frame + usize::from(rd::<u16>(map + usize::from(arm.upper) * FRAME_ENTRY + 2) & 0x7FFF) * 4;
     let object = buf + (n + 1 + usize::from(arm.upper)) * nm::TRANSFORM_V_SIZE;
     (readable(dof, 16) && readable(object, 16)).then_some((dof, object))
 }
 
 /// The test's goals on or off, or everything off.
 pub fn set_mode(mode: u32) {
-    GOALS.write(Goals { mode, time_us: 0, on: if mode == SIM { [1; 2] } else { [0; 2] }, at: [[0.0; 3]; 2], turn: [0; 2], along: [[0.0; 3]; 2], thumb: [[0.0; 3]; 2] });
+    GOALS.write(Goals {
+        mode,
+        time_us: 0,
+        on: if mode == SIM { [1; 2] } else { [0; 2] },
+        at: [[0.0; 3]; 2],
+        turn: [0; 2],
+        along: [[0.0; 3]; 2],
+        thumb: [[0.0; 3]; 2],
+    });
 }
 
 pub fn mode() -> u32 {
@@ -3435,14 +4204,26 @@ pub fn mode() -> u32 {
 }
 
 pub fn reset_counts() {
-    for c in [&CALLS, &MINE, &MISFITS, &STALE, &BAD_SIZE, &FRAME_MISFITS, &FRAME_EMPTY, &FRAME_KEPT, &FRAME_CHANGES, &SAME_FRAME, &SAME_DATA]
-        .into_iter()
-        .chain(&WRITTEN)
-        .chain(&UNREACHED)
-        .chain(&SKIPPED)
-        .chain(&TURNED)
-        .chain(&NO_AXES)
-        .chain(&FRAMED)
+    for c in [
+        &CALLS,
+        &MINE,
+        &MISFITS,
+        &STALE,
+        &BAD_SIZE,
+        &FRAME_MISFITS,
+        &FRAME_EMPTY,
+        &FRAME_KEPT,
+        &FRAME_CHANGES,
+        &SAME_FRAME,
+        &SAME_DATA,
+    ]
+    .into_iter()
+    .chain(&WRITTEN)
+    .chain(&UNREACHED)
+    .chain(&SKIPPED)
+    .chain(&TURNED)
+    .chain(&NO_AXES)
+    .chain(&FRAMED)
     {
         c.store(0, Ordering::Relaxed);
     }
@@ -3453,7 +4234,16 @@ pub fn reset_counts() {
     }
     FRAME.store(0, Ordering::Relaxed);
     for i in 0..MAX_OTHERS {
-        for c in [&O_CALLS[i], &O_FRAME[i], &O_BODY[i], &O_WROTE[i], &O_OTHER_POSE[i], &O_NO_ARM[i], &O_MATCH[i], &O_ARMS[i]] {
+        for c in [
+            &O_CALLS[i],
+            &O_FRAME[i],
+            &O_BODY[i],
+            &O_WROTE[i],
+            &O_OTHER_POSE[i],
+            &O_NO_ARM[i],
+            &O_MATCH[i],
+            &O_ARMS[i],
+        ] {
             c.store(0, Ordering::Relaxed);
         }
         OTHERS[i].store(0, Ordering::Relaxed);
@@ -3493,11 +4283,17 @@ pub fn describe() -> String {
     );
     let list = |l: &[AtomicUsize; 4], bones: bool| {
         let mut t = String::new();
-        for v in l.iter().map(|a| a.load(Ordering::Relaxed)).filter(|v| *v != 0) {
+        for v in l
+            .iter()
+            .map(|a| a.load(Ordering::Relaxed))
+            .filter(|v| *v != 0)
+        {
             t.push_str(&format!(" {v:#x}"));
             if bones && readable(v, nm::SKEL_ACTIVE_BONES + 4) {
                 // SAFETY: a skeleton the pose function was called with, its memory still there.
-                t.push_str(&format!(" ({} bones)", unsafe { rd::<u32>(v + nm::SKEL_ACTIVE_BONES) }));
+                t.push_str(&format!(" ({} bones)", unsafe {
+                    rd::<u32>(v + nm::SKEL_ACTIVE_BONES)
+                }));
             }
         }
         t
@@ -3523,11 +4319,19 @@ pub fn describe() -> String {
     s.push_str(&vector_note());
     s.push_str(&record_note());
     if let Some(sn) = SEEN.read().filter(|s| s.have != 0) {
-        s.push_str(&format!(" | first write: {} bones, root entry q {:.2?} t {:.2?}, head {:.2?}", sn.bones, &sn.root[..4], &sn.root[4..], sn.head));
+        s.push_str(&format!(
+            " | first write: {} bones, root entry q {:.2?} t {:.2?}, head {:.2?}",
+            sn.bones,
+            &sn.root[..4],
+            &sn.root[4..],
+            sn.head
+        ));
         for (k, name) in ["L", "R"].into_iter().enumerate() {
             let a = sn.arm[k];
             if a != [0.0; 9] {
-                let len = |i: usize| Vec3::new(a[i + 3] - a[i], a[i + 4] - a[i + 1], a[i + 5] - a[i + 2]).length();
+                let len = |i: usize| {
+                    Vec3::new(a[i + 3] - a[i], a[i + 4] - a[i + 1], a[i + 5] - a[i + 2]).length()
+                };
                 s.push_str(&format!(
                     "; {name} shoulder {:.2?} elbow {:.2?} wrist {:.2?} (bones {:.2} + {:.2} m) goal {:.2?} hand q {:.2?}, its fingers along {:.2?} and thumb's side {:.2?} (its own axes)",
                     &a[..3],
@@ -3561,7 +4365,9 @@ pub fn unload() {
     }
     if (page != 0 && orig != 0) || MODEL.installed() || VECTOR.installed() {
         let start = viper_rt::sys::now_us();
-        while IN_FLIGHT.load(Ordering::Acquire) != 0 && viper_rt::sys::now_us().saturating_sub(start) < 100_000 {
+        while IN_FLIGHT.load(Ordering::Acquire) != 0
+            && viper_rt::sys::now_us().saturating_sub(start) < 100_000
+        {
             core::hint::spin_loop();
         }
     }
@@ -3584,7 +4390,11 @@ mod tests {
 
     #[test]
     fn the_wrist_reaches_a_goal_within_reach_and_the_bones_keep_their_lengths() {
-        let (s, e, w) = (Vec3::new(0.2, 0.0, 1.4), Vec3::new(0.25, 0.0, 1.12), Vec3::new(0.27, 0.05, 0.86));
+        let (s, e, w) = (
+            Vec3::new(0.2, 0.0, 1.4),
+            Vec3::new(0.25, 0.0, 1.12),
+            Vec3::new(0.27, 0.05, 0.86),
+        );
         let goal = Vec3::new(0.3, 0.4, 1.2);
         let b = solve(s, e, w, goal, Vec3::new(0.5, -0.4, -1.0)).unwrap();
         let (e1, w1) = bent(s, e, w, &b);
@@ -3600,13 +4410,20 @@ mod tests {
 
     #[test]
     fn a_goal_too_far_stretches_the_arm_towards_it() {
-        let (s, e, w) = (Vec3::new(0.2, 0.0, 1.4), Vec3::new(0.2, 0.0, 1.1), Vec3::new(0.2, 0.0, 0.85));
+        let (s, e, w) = (
+            Vec3::new(0.2, 0.0, 1.4),
+            Vec3::new(0.2, 0.0, 1.1),
+            Vec3::new(0.2, 0.0, 0.85),
+        );
         let goal = Vec3::new(0.2, 1.5, 1.4);
         let b = solve(s, e, w, goal, Vec3::new(0.5, -0.4, -1.0)).unwrap();
         let (_, w1) = bent(s, e, w, &b);
         assert!(!b.reached);
         assert!(close(w1, b.wrist));
-        assert!((w1.y - 0.55).abs() < 0.01 && (w1.z - 1.4).abs() < 0.03, "{w1:?}");
+        assert!(
+            (w1.y - 0.55).abs() < 0.01 && (w1.z - 1.4).abs() < 0.03,
+            "{w1:?}"
+        );
     }
 
     #[test]
@@ -3619,14 +4436,23 @@ mod tests {
     /// A right hand's knuckles in the hand bone's axes: fingers along +x, the thumb's side
     /// towards -z, the palm towards -y (thumb, index, middle, ring, little).
     fn right_hand() -> [Vec3; 5] {
-        [Vec3::new(0.03, -0.02, -0.03), Vec3::new(0.09, 0.0, -0.03), Vec3::new(0.092, 0.0, -0.005), Vec3::new(0.088, 0.0, 0.015), Vec3::new(0.078, 0.0, 0.035)]
+        [
+            Vec3::new(0.03, -0.02, -0.03),
+            Vec3::new(0.09, 0.0, -0.03),
+            Vec3::new(0.092, 0.0, -0.005),
+            Vec3::new(0.088, 0.0, 0.015),
+            Vec3::new(0.078, 0.0, 0.035),
+        ]
     }
 
     #[test]
     fn a_hand_tells_its_fingers_from_its_thumb() {
         let (along, thumb) = hand_axes(&right_hand(), None).unwrap();
         assert!(along.x > 0.99, "{along:?}");
-        assert!(thumb.z < -0.99 && along.dot(thumb).abs() < 1.0e-4, "{thumb:?}");
+        assert!(
+            thumb.z < -0.99 && along.dot(thumb).abs() < 1.0e-4,
+            "{thumb:?}"
+        );
         // In any order of the fingers, and mirrored (a left hand).
         let mut other = right_hand();
         other.swap(0, 3);
@@ -3645,11 +4471,23 @@ mod tests {
     #[test]
     fn a_part_of_a_turn_is_a_smaller_turn_around_the_same_line() {
         let q = arc(Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
-        assert!(close(rotate(part(q, 1.0), Vec3::new(1.0, 0.0, 0.0)), Vec3::new(0.0, 1.0, 0.0)));
-        assert!(close(rotate(part(q, 0.0), Vec3::new(1.0, 0.0, 0.0)), Vec3::new(1.0, 0.0, 0.0)));
+        assert!(close(
+            rotate(part(q, 1.0), Vec3::new(1.0, 0.0, 0.0)),
+            Vec3::new(0.0, 1.0, 0.0)
+        ));
+        assert!(close(
+            rotate(part(q, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+            Vec3::new(1.0, 0.0, 0.0)
+        ));
         let half = rotate(part(q, 0.5), Vec3::new(1.0, 0.0, 0.0));
-        assert!((half.x - half.y).abs() < 1.0e-4 && half.z.abs() < 1.0e-4, "{half:?}");
-        assert!(close(rotate(part(q, f32::NAN), Vec3::new(1.0, 0.0, 0.0)), Vec3::new(1.0, 0.0, 0.0)));
+        assert!(
+            (half.x - half.y).abs() < 1.0e-4 && half.z.abs() < 1.0e-4,
+            "{half:?}"
+        );
+        assert!(close(
+            rotate(part(q, f32::NAN), Vec3::new(1.0, 0.0, 0.0)),
+            Vec3::new(1.0, 0.0, 0.0)
+        ));
     }
 
     #[test]
@@ -3692,13 +4530,27 @@ mod tests {
         // 199, 200: on the upper arm.
         assert!(w(-0.04, 0.03, -0.10) > 0.99 && w(-0.02, 0.03, -0.13) > 0.99);
         // 205: at the joint. 202: out past it.
-        assert!((w(0.01, -0.01, 0.00) - 0.5).abs() < 0.01 && (w(-0.05, 0.04, 0.04) - 0.5).abs() < 0.01);
+        assert!(
+            (w(0.01, -0.01, 0.00) - 0.5).abs() < 0.01 && (w(-0.05, 0.04, 0.04) - 0.5).abs() < 0.01
+        );
         // 198 (the group's top, at the collarbone's start), 201, 203, 206, 207, 213: towards the neck.
-        for p in [(0.17, 0.01, -0.01), (0.02, -0.01, 0.08), (0.14, 0.06, 0.01), (0.04, 0.00, 0.08), (0.08, -0.01, 0.07), (0.05, 0.01, 0.06)] {
+        for p in [
+            (0.17, 0.01, -0.01),
+            (0.02, -0.01, 0.08),
+            (0.14, 0.06, 0.01),
+            (0.04, 0.00, 0.08),
+            (0.08, -0.01, 0.07),
+            (0.05, 0.01, 0.06),
+        ] {
             assert_eq!(w(p.0, p.1, p.2), 0.0, "{p:?}");
         }
         // 204, 209, 211, 212: behind, towards the back: little or none.
-        for p in [(0.02, -0.10, 0.04), (0.09, -0.07, 0.05), (0.13, -0.07, 0.05), (0.09, -0.12, -0.06)] {
+        for p in [
+            (0.02, -0.10, 0.04),
+            (0.09, -0.07, 0.05),
+            (0.13, -0.07, 0.05),
+            (0.09, -0.12, -0.06),
+        ] {
             assert!(w(p.0, p.1, p.2) < 0.2, "{p:?}");
         }
         // The same on the right.
@@ -3720,7 +4572,11 @@ mod tests {
     impl Fake {
         fn new(total: usize, bones: &[(u16, Vec3)]) -> Fake {
             let n = bones.len();
-            let mut f = Fake { skel: alloc::vec![0u64; 0x1E0 / 8], buf: alloc::vec![0u64; ((2 * n + 1) * 0x30 + 2 * total).div_ceil(8) + 1], n };
+            let mut f = Fake {
+                skel: alloc::vec![0u64; 0x1E0 / 8],
+                buf: alloc::vec![0u64; ((2 * n + 1) * 0x30 + 2 * total).div_ceil(8) + 1],
+                n,
+            };
             let (skel, buf) = (f.skel.as_mut_ptr() as usize, f.buf.as_mut_ptr() as usize);
             unsafe {
                 *(skel as *mut usize) = buf;
@@ -3753,25 +4609,62 @@ mod tests {
     fn a_twin_in_the_players_pose_gets_the_arm_and_another_ped_does_not() {
         let v = Vec3::new;
         // The body: 0 root, 1 spine, 2 collarbone, 3 upper arm, 4 forearm, 5 hand, 6 head, 7 a finger.
-        let places = [v(0.0, 0.0, 0.0), v(0.0, 0.0, 0.3), v(-0.05, 0.0, 0.45), v(-0.2, 0.0, 0.45), v(-0.2, 0.0, 0.15), v(-0.2, 0.05, -0.1), v(0.0, 0.05, 0.64), v(-0.2, 0.06, -0.18)];
+        let places = [
+            v(0.0, 0.0, 0.0),
+            v(0.0, 0.0, 0.3),
+            v(-0.05, 0.0, 0.45),
+            v(-0.2, 0.0, 0.45),
+            v(-0.2, 0.0, 0.15),
+            v(-0.2, 0.05, -0.1),
+            v(0.0, 0.05, 0.64),
+            v(-0.2, 0.06, -0.18),
+        ];
         let mut arm = Arm::NONE;
         arm.ok = 1;
-        (arm.upper, arm.fore, arm.hand, arm.upper_parent, arm.fore_parent, arm.hand_parent) = (3, 4, 5, 2, 3, 4);
+        (
+            arm.upper,
+            arm.fore,
+            arm.hand,
+            arm.upper_parent,
+            arm.fore_parent,
+            arm.hand_parent,
+        ) = (3, 4, 5, 2, 3, 4);
         (arm.n_upper, arm.n_fore, arm.n_hand) = (4, 3, 2);
         arm.below_upper[..4].copy_from_slice(&[3, 4, 5, 7]);
         arm.below_fore[..3].copy_from_slice(&[4, 5, 7]);
         arm.below_hand[..2].copy_from_slice(&[5, 7]);
-        let rig = Rig { skel: 1, head: 6, arms: [arm, Arm::NONE], bones: 8 };
-        let mut kept = Kept { have: 8, at: [[0.0; 3]; KEPT], axes: [[0.0; 6]; 2], axes_ok: [0; 2] };
+        let rig = Rig {
+            skel: 1,
+            head: 6,
+            arms: [arm, Arm::NONE],
+            bones: 8,
+        };
+        let mut kept = Kept {
+            have: 8,
+            at: [[0.0; 3]; KEPT],
+            axes: [[0.0; 6]; 2],
+            axes_ok: [0; 2],
+        };
         for (b, p) in places.iter().enumerate() {
             kept.at[b] = [p.x, p.y, p.z];
         }
         let goal = v(-0.35, 0.3, 0.4);
-        let goals = Goals { mode: LIVE, time_us: 1000, on: [1, 0], at: [[goal.x, goal.y, goal.z], [0.0; 3]], turn: [0; 2], along: [[0.0; 3]; 2], thumb: [[0.0; 3]; 2] };
+        let goals = Goals {
+            mode: LIVE,
+            time_us: 1000,
+            on: [1, 0],
+            at: [[goal.x, goal.y, goal.z], [0.0; 3]],
+            turn: [0; 2],
+            along: [[0.0; 3]; 2],
+            thumb: [[0.0; 3]; 2],
+        };
         // The twin has the spine, the collarbone, the arm and the head, in an order of its own
         // (no root, no finger): 9 bones there would be more, it has 6 of the 8.
         let order = [6u16, 1, 2, 5, 4, 3];
-        let mut bones: alloc::vec::Vec<(u16, Vec3)> = order.iter().map(|b| (*b, places[usize::from(*b)])).collect();
+        let mut bones: alloc::vec::Vec<(u16, Vec3)> = order
+            .iter()
+            .map(|b| (*b, places[usize::from(*b)]))
+            .collect();
         // (Eight bones are needed to tell a pose: two more of the body, where the player's are.)
         let twin = Fake::new(8, &bones);
         let skel = twin.skel.as_ptr() as usize;
@@ -3784,17 +4677,33 @@ mod tests {
         let twin = Fake::new(8, &bones);
         unsafe { twin_arms(twin.skel.as_ptr() as usize, 14, &goals, &kept, &rig, 1000) };
         assert_eq!(O_WROTE[14].load(Ordering::Relaxed), 1);
-        let (shoulder, elbow, hand, finger) = (twin.object(5).t, twin.object(4).t, twin.object(3).t, twin.object(7).t);
+        let (shoulder, elbow, hand, finger) = (
+            twin.object(5).t,
+            twin.object(4).t,
+            twin.object(3).t,
+            twin.object(7).t,
+        );
         assert!(close(shoulder, places[3]) && close(hand, goal), "{hand:?}");
-        assert!(((elbow - shoulder).length() - 0.3).abs() < 1.0e-3 && ((hand - elbow).length() - (places[5] - places[4]).length()).abs() < 1.0e-3);
+        assert!(
+            ((elbow - shoulder).length() - 0.3).abs() < 1.0e-3
+                && ((hand - elbow).length() - (places[5] - places[4]).length()).abs() < 1.0e-3
+        );
         // The finger keeps its distance from the hand; the head, the spine and the collarbone stay.
         assert!(((finger - hand).length() - (places[7] - places[5]).length()).abs() < 1.0e-3);
-        assert!(close(twin.object(0).t, places[6]) && close(twin.object(1).t, places[1]) && close(twin.object(2).t, places[2]));
+        assert!(
+            close(twin.object(0).t, places[6])
+                && close(twin.object(1).t, places[1])
+                && close(twin.object(2).t, places[2])
+        );
         // The forearm's local says how it is turned from the upper arm now.
         let (u, f) = (twin.object(5), twin.object(4));
         let local = unsafe { rd_x(twin.buf.as_ptr() as usize + 4 * 0x30) };
         let want = qmul(conj(u.q), f.q);
-        assert!(local.q.iter().zip(want).all(|(a, b)| (a - b).abs() < 1.0e-5));
+        assert!(local
+            .q
+            .iter()
+            .zip(want)
+            .all(|(a, b)| (a - b).abs() < 1.0e-5));
         // Another ped with the same body, its arm elsewhere: counted, not written.
         let mut other = bones.clone();
         for (b, p) in other.iter_mut() {
@@ -3804,11 +4713,26 @@ mod tests {
         }
         let ped = Fake::new(8, &other);
         unsafe { twin_arms(ped.skel.as_ptr() as usize, 15, &goals, &kept, &rig, 1000) };
-        assert_eq!((O_WROTE[15].load(Ordering::Relaxed), O_OTHER_POSE[15].load(Ordering::Relaxed)), (0, 1));
+        assert_eq!(
+            (
+                O_WROTE[15].load(Ordering::Relaxed),
+                O_OTHER_POSE[15].load(Ordering::Relaxed)
+            ),
+            (0, 1)
+        );
         assert!(close(ped.object(3).t, places[5] + v(0.0, 0.1, 0.05)));
         // And stale goals write nothing.
         let twin = Fake::new(8, &bones);
-        unsafe { twin_arms(twin.skel.as_ptr() as usize, 13, &goals, &kept, &rig, 1000 + STALE_US + 1) };
+        unsafe {
+            twin_arms(
+                twin.skel.as_ptr() as usize,
+                13,
+                &goals,
+                &kept,
+                &rig,
+                1000 + STALE_US + 1,
+            )
+        };
         assert!(close(twin.object(3).t, places[5]) && O_WROTE[13].load(Ordering::Relaxed) == 0);
     }
 
@@ -3816,11 +4740,22 @@ mod tests {
     #[test]
     fn the_rest_pose_follows_the_parents() {
         let v = Vec3::new;
-        let quarter = [0.0, 0.0, core::f32::consts::FRAC_1_SQRT_2, core::f32::consts::FRAC_1_SQRT_2]; // x to y
+        let quarter = [
+            0.0,
+            0.0,
+            core::f32::consts::FRAC_1_SQRT_2,
+            core::f32::consts::FRAC_1_SQRT_2,
+        ]; // x to y
         let x = |q: [f32; 4], t: Vec3| Xform { q, t };
         let id = [0.0, 0.0, 0.0, 1.0];
         // 0: the root, turned; 1 hangs from 2 (which comes after it); 2 from 0; 3 from itself; 4 from nowhere in the list.
-        let locals = [x(quarter, v(1.0, 0.0, 0.0)), x(id, v(0.5, 0.0, 0.0)), x(id, v(2.0, 0.0, 0.0)), x(id, v(0.0, 0.0, 0.0)), x(id, v(0.0, 0.0, 0.0))];
+        let locals = [
+            x(quarter, v(1.0, 0.0, 0.0)),
+            x(id, v(0.5, 0.0, 0.0)),
+            x(id, v(2.0, 0.0, 0.0)),
+            x(id, v(0.0, 0.0, 0.0)),
+            x(id, v(0.0, 0.0, 0.0)),
+        ];
         let out = objects_from(&locals, &[-1, 2, 0, 3, 9]);
         assert!(close(out[0].unwrap().t, v(1.0, 0.0, 0.0)));
         assert!(close(out[2].unwrap().t, v(1.0, 2.0, 0.0)));
@@ -3848,10 +4783,18 @@ mod tests {
         // Rest: shoulder at (-0.2, 0, 1.4), the arm along -x. Now: turned a quarter around y
         // at the shoulder, so that it hangs along -z (-x goes to -z: x to z).
         let s = v(-0.2, 0.0, 1.4);
-        let rest_arm = [x(id, s), x(id, s + v(-0.3, 0.0, 0.0)), x(id, s + v(-0.56, 0.0, 0.0))];
+        let rest_arm = [
+            x(id, s),
+            x(id, s + v(-0.3, 0.0, 0.0)),
+            x(id, s + v(-0.56, 0.0, 0.0)),
+        ];
         let turn = arc(v(-1.0, 0.0, 0.0), v(0.0, 0.0, -1.0));
         let moved = |p: Vec3| s + rotate(turn, p - s);
-        let now_arm = [x(turn, s), x(turn, moved(rest_arm[1].t)), x(turn, moved(rest_arm[2].t))];
+        let now_arm = [
+            x(turn, s),
+            x(turn, moved(rest_arm[1].t)),
+            x(turn, moved(rest_arm[2].t)),
+        ];
         // A sleeve's bone at the middle of the upper arm, 5 cm off its line, carried.
         let sleeve = s + v(-0.15, 0.05, 0.0);
         let (part, off) = rides_on(&rest_arm, &now_arm, sleeve, moved(sleeve)).unwrap();
@@ -3864,14 +4807,30 @@ mod tests {
         let (part, off) = rides_on(&rest_arm, &now_arm, cuff, moved(cuff)).unwrap();
         assert!(off < 0.001 && part == 2, "{part} {off}");
         // A bone of the chest by the shoulder joint, and one at the hip: not on the arm.
-        assert!(rides_on(&rest_arm, &now_arm, s + v(0.02, 0.05, -0.05), s + v(0.02, 0.05, -0.05)).is_none());
-        assert!(rides_on(&rest_arm, &now_arm, v(-0.15, 0.0, 0.95), v(-0.15, 0.0, 0.95)).is_none());
+        assert!(rides_on(
+            &rest_arm,
+            &now_arm,
+            s + v(0.02, 0.05, -0.05),
+            s + v(0.02, 0.05, -0.05)
+        )
+        .is_none());
+        assert!(rides_on(
+            &rest_arm,
+            &now_arm,
+            v(-0.15, 0.0, 0.95),
+            v(-0.15, 0.0, 0.95)
+        )
+        .is_none());
         // With the forearm bent now, a bone on the forearm keeps its place on the forearm only.
         let bend = arc(v(0.0, 0.0, -1.0), v(0.0, 1.0, 0.0));
         let elbow = now_arm[1].t;
         let fore_q = qmul(bend, turn);
         let on_fore = |p: Vec3| elbow + rotate(bend, moved(p) - elbow);
-        let bent = [now_arm[0], x(fore_q, elbow), x(fore_q, on_fore(rest_arm[2].t))];
+        let bent = [
+            now_arm[0],
+            x(fore_q, elbow),
+            x(fore_q, on_fore(rest_arm[2].t)),
+        ];
         let ring = s + v(-0.45, 0.0, 0.04);
         let (part, off) = rides_on(&rest_arm, &bent, ring, on_fore(ring)).unwrap();
         assert!(part == 1 && off < 0.001, "{part} {off}");
@@ -3883,7 +4842,11 @@ mod tests {
     /// A zeroed [`Track`] for `parents` (-1: none), with `listed` never looked at.
     fn track_for(parents: &[i32], listed: &[usize]) -> alloc::boxed::Box<Track> {
         // SAFETY: all zero is a valid `Track`.
-        let mut t = unsafe { alloc::boxed::Box::from_raw(alloc::alloc::alloc_zeroed(core::alloc::Layout::new::<Track>()) as *mut Track) };
+        let mut t = unsafe {
+            alloc::boxed::Box::from_raw(alloc::alloc::alloc_zeroed(
+                core::alloc::Layout::new::<Track>(),
+            ) as *mut Track)
+        };
         t.n = parents.len() as u32;
         for (b, p) in parents.iter().enumerate() {
             t.up[b] = if *p < 0 { 0 } else { *p as u16 + 1 };
@@ -3897,7 +4860,10 @@ mod tests {
     /// A turn of `deg` degrees around `axis`.
     fn turn_by(axis: Vec3, deg: f32) -> [f32; 4] {
         let a = unit(axis).unwrap();
-        let (s, c) = (libm::sinf(deg.to_radians() / 2.0), libm::cosf(deg.to_radians() / 2.0));
+        let (s, c) = (
+            libm::sinf(deg.to_radians() / 2.0),
+            libm::cosf(deg.to_radians() / 2.0),
+        );
         [a.x * s, a.y * s, a.z * s, c]
     }
 
@@ -3915,15 +4881,26 @@ mod tests {
         let collar = spine.then(x(Xform::IDENTITY.q, v(-0.03, 0.0, 0.32)));
         let arm = if swing { 35.0 * wave } else { 0.0 };
         let upper = collar.then(x(turn_by(v(1.0, 0.0, 0.0), arm), v(-0.17, 0.0, 0.0)));
-        let fore = upper.then(x(turn_by(v(1.0, 0.0, 0.0), if swing { 25.0 + 20.0 * wave } else { 25.0 }), v(0.0, 0.0, -0.28)));
-        let hand = fore.then(x(turn_by(v(0.0, 0.0, 1.0), if swing { 15.0 * wave } else { 0.0 }), v(0.0, 0.0, -0.26)));
+        let fore = upper.then(x(
+            turn_by(
+                v(1.0, 0.0, 0.0),
+                if swing { 25.0 + 20.0 * wave } else { 25.0 },
+            ),
+            v(0.0, 0.0, -0.28),
+        ));
+        let hand = fore.then(x(
+            turn_by(v(0.0, 0.0, 1.0), if swing { 15.0 * wave } else { 0.0 }),
+            v(0.0, 0.0, -0.26),
+        ));
         let chest = spine.then(x(Xform::IDENTITY.q, v(-0.12, 0.08, 0.25)));
         let sleeve = fore.then(x(turn_by(v(0.0, 1.0, 0.0), 30.0), v(0.03, 0.0, -0.10)));
         let below = sleeve.then(x(Xform::IDENTITY.q, v(0.0, 0.02, -0.05)));
         let joint = collar.then(x(Xform::IDENTITY.q, v(-0.17, 0.01, 0.0)));
         let thigh = root.then(x(Xform::IDENTITY.q, v(-0.1, 0.0, 0.95)));
         let finger = hand.then(x(Xform::IDENTITY.q, v(0.0, 0.0, -0.09)));
-        alloc::vec![root, spine, collar, upper, fore, hand, chest, sleeve, below, joint, thigh, finger]
+        alloc::vec![
+            root, spine, collar, upper, fore, hand, chest, sleeve, below, joint, thigh, finger
+        ]
     }
 
     const BODY_PARENTS: [i32; 12] = [-1, 0, 1, 2, 3, 4, 1, 1, 7, 2, 0, 5];
@@ -3935,7 +4912,10 @@ mod tests {
             let mut segs: [Option<(Xform, Vec3)>; SEGS] = [None; SEGS];
             segs[0] = Some((pose[3], pose[4].t));
             segs[1] = Some((pose[4], pose[5].t));
-            segs[2] = Some((pose[5], pose[5].t + rotate(pose[5].q, Vec3::new(0.0, 0.0, -0.1))));
+            segs[2] = Some((
+                pose[5],
+                pose[5].t + rotate(pose[5].q, Vec3::new(0.0, 0.0, -0.1)),
+            ));
             follow_look(t, pose.len(), &object, &segs);
         }
     }
@@ -3947,16 +4927,32 @@ mod tests {
         looks(&mut t, 60, true);
         let (bone, seg, count, direct) = follow_find(&t);
         // The sleeve's bone follows the left forearm (part 1); the bone below it comes with it.
-        assert_eq!((count, direct), (2, 1), "{:?} {:?}", &bone[..count], &seg[..count]);
+        assert_eq!(
+            (count, direct),
+            (2, 1),
+            "{:?} {:?}",
+            &bone[..count],
+            &seg[..count]
+        );
         assert_eq!((bone[0], seg[0], bone[1], seg[1]), (7, 1, 8, 1));
         // The chest's bone, the one at the shoulder joint and the thigh do not follow any part.
         assert!([6, 9, 10].iter().all(|b| follow_part(&t, *b).is_none()));
         // The one at the joint keeps its place on the upper arm but not its turn: that is why.
         let (ok, dev, moved, r, turned) = follow_judge(&t.pairs[9][0]).unwrap();
-        assert!(!ok && dev <= FOLLOW_KEEP * moved && r > FOLLOW_TURN * turned, "{dev} {moved} {r} {turned}");
+        assert!(
+            !ok && dev <= FOLLOW_KEEP * moved && r > FOLLOW_TURN * turned,
+            "{dev} {moved} {r} {turned}"
+        );
         // The log names it and its numbers.
         let numbers = follow_judge(&t.pairs[7][1]).unwrap();
-        assert!(numbers.0 && numbers.1 < 0.001 && numbers.2 > 0.1 && numbers.3 < 1.0 && numbers.4 > 20.0, "{numbers:?}");
+        assert!(
+            numbers.0
+                && numbers.1 < 0.001
+                && numbers.2 > 0.1
+                && numbers.3 < 1.0
+                && numbers.4 > 20.0,
+            "{numbers:?}"
+        );
     }
 
     #[test]
@@ -3993,17 +4989,31 @@ mod tests {
         for v in &mut frame[13..17] {
             *v = f32::from_bits(u32::MAX);
         }
-        let mine = [[0.0f32, 0.6, 0.0, 0.8], [0.0, 0.0, 0.6, 0.8], [0.8, 0.0, 0.6, 0.0]];
+        let mine = [
+            [0.0f32, 0.6, 0.0, 0.8],
+            [0.0, 0.0, 0.6, 0.8],
+            [0.8, 0.0, 0.6, 0.0],
+        ];
         let (f, h) = (frame.as_mut_ptr() as usize, holder.as_ptr() as usize);
         let now = 5_000_000;
         unsafe {
             // An arm of long ago: nothing is written.
-            FEED.write(Feed { time_us: now - 2 * FEED_FRESH_US, on: [1, 0], bone: [[10, 11, 12], [0; 3]], q: [mine, [[0.0; 4]; 3]] });
+            FEED.write(Feed {
+                time_us: now - 2 * FEED_FRESH_US,
+                on: [1, 0],
+                bone: [[10, 11, 12], [0; 3]],
+                q: [mine, [[0.0; 4]; 3]],
+            });
             model_feed(f, h, now);
             assert_eq!([rd_x(f + 20).q, rd_x(f + 36).q], game);
             assert!(!SAVED.read().is_some_and(|s| s.frame != 0));
             // A fresh one: the two bones with a turn in the frame get it, twice over is once.
-            FEED.write(Feed { time_us: now - 1000, on: [1, 0], bone: [[10, 11, 12], [0; 3]], q: [mine, [[0.0; 4]; 3]] });
+            FEED.write(Feed {
+                time_us: now - 1000,
+                on: [1, 0],
+                bone: [[10, 11, 12], [0; 3]],
+                q: [mine, [[0.0; 4]; 3]],
+            });
             model_feed(f, h, now);
             model_feed(f, h, now);
             assert_eq!([rd_x(f + 20).q, rd_x(f + 36).q], [mine[0], mine[1]]);
@@ -4012,7 +5022,10 @@ mod tests {
             // The game changes one of them afterwards: that one stays, the other goes back.
             wr_q16(f + 36, [1.0, 0.0, 0.0, 0.0]);
             model_restore(f);
-            assert_eq!([rd_x(f + 20).q, rd_x(f + 36).q], [game[0], [1.0, 0.0, 0.0, 0.0]]);
+            assert_eq!(
+                [rd_x(f + 20).q, rd_x(f + 36).q],
+                [game[0], [1.0, 0.0, 0.0, 0.0]]
+            );
             assert!(!SAVED.read().is_some_and(|s| s.frame != 0));
             // Posed from another frame: this one is left alone, and nothing is kept.
             model_feed(f, h, now);
@@ -4037,7 +5050,11 @@ mod tests {
     #[test]
     fn a_shot_line_goes_from_the_games_hand_to_the_hand_posed_here() {
         // The ped looks to the west (ahead = -x of the world), 6 km from the middle.
-        let rows = [Vec3::new(0.0, 1.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
+        let rows = [
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(-1.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ];
         let place = Vec3::new(-1773.0, -5838.0, 3.0);
         assert!(axes_ok(&rows, place));
         assert!(!axes_ok(&[rows[0], rows[0], rows[2]], place));
@@ -4053,42 +5070,88 @@ mod tests {
         // quarter turn around the ped's x).
         let h = core::f32::consts::FRAC_1_SQRT_2;
         let mine = [h, 0.0, 0.0, h, 0.45, 0.15, 0.6];
-        let (s2, e2) = (hand_move(&rows, place, &game, &mine, start), hand_move(&rows, place, &game, &mine, end));
-        assert!((to_body(&rows, place, s2) - Vec3::new(0.45, 0.15, 0.8)).length() < 1.0e-3, "{:?}", to_body(&rows, place, s2));
+        let (s2, e2) = (
+            hand_move(&rows, place, &game, &mine, start),
+            hand_move(&rows, place, &game, &mine, end),
+        );
+        assert!(
+            (to_body(&rows, place, s2) - Vec3::new(0.45, 0.15, 0.8)).length() < 1.0e-3,
+            "{:?}",
+            to_body(&rows, place, s2)
+        );
         assert!(((e2 - s2).length() - 250.0).abs() < 0.05);
         let up = line_up([s2.x, s2.y, s2.z], [e2.x, e2.y, e2.z]).unwrap();
         assert!(up > 0.999, "{up}");
         // In the game's hand's axes the line starts 0.2 m ahead.
-        assert!((in_hand(&game, to_body(&rows, place, start)) - Vec3::new(0.0, 0.2, 0.0)).length() < 1.0e-3);
+        assert!(
+            (in_hand(&game, to_body(&rows, place, start)) - Vec3::new(0.0, 0.2, 0.0)).length()
+                < 1.0e-3
+        );
     }
 
     #[test]
     fn a_guns_record_goes_to_the_games_hand_and_its_turn_with_it() {
         let h = core::f32::consts::FRAC_1_SQRT_2;
         // Any turn: its axes give it back.
-        for q in [[0.0, 0.0, 0.0, 1.0], [h, 0.0, 0.0, h], [0.0, 0.0, h, h], [0.182_574_2, 0.365_148_4, 0.547_722_6, 0.730_296_7], [0.0, 1.0, 0.0, 0.0], [0.6, 0.0, 0.8, 0.0]] {
-            let axes = [rotate(q, Vec3::new(1.0, 0.0, 0.0)), rotate(q, Vec3::new(0.0, 1.0, 0.0)), rotate(q, Vec3::new(0.0, 0.0, 1.0))];
+        for q in [
+            [0.0, 0.0, 0.0, 1.0],
+            [h, 0.0, 0.0, h],
+            [0.0, 0.0, h, h],
+            [0.182_574_2, 0.365_148_4, 0.547_722_6, 0.730_296_7],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.6, 0.0, 0.8, 0.0],
+        ] {
+            let axes = [
+                rotate(q, Vec3::new(1.0, 0.0, 0.0)),
+                rotate(q, Vec3::new(0.0, 1.0, 0.0)),
+                rotate(q, Vec3::new(0.0, 0.0, 1.0)),
+            ];
             let back = quat_of(&axes);
-            for (i, e) in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)].into_iter().enumerate() {
-                assert!((rotate(back, e) - axes[i]).length() < 1.0e-4, "{q:?} axis {i}");
+            for (i, e) in [
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                Vec3::new(0.0, 0.0, 1.0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert!(
+                    (rotate(back, e) - axes[i]).length() < 1.0e-4,
+                    "{q:?} axis {i}"
+                );
             }
         }
         // The ped looks to the west. The hand posed here is raised and turned so that what was
         // ahead is up; the game's hand is in front, not turned. A gun in the hand posed here
         // points up from 0.2 m above it.
-        let rows = [Vec3::new(0.0, 1.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
+        let rows = [
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(-1.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ];
         let place = Vec3::new(-1773.0, -5838.0, 3.0);
         let game = [0.0, 0.0, 0.0, 1.0, 0.2, 0.3, 0.4];
         let mine = [h, 0.0, 0.0, h, 0.45, 0.15, 0.6];
         let p = to_world(&rows, place, Vec3::new(0.45, 0.15, 0.8));
         // Its first axis (the barrel) is the world's up.
-        let q = quat_of(&[Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(-1.0, 0.0, 0.0)]);
+        let q = quat_of(&[
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(-1.0, 0.0, 0.0),
+        ]);
         assert!((rotate(q, Vec3::new(1.0, 0.0, 0.0)) - Vec3::new(0.0, 0.0, 1.0)).length() < 1.0e-4);
         let (q2, p2) = record_on_game_hand(&rows, place, &game, &mine, q, p);
         // On the game's hand: 0.2 m ahead of it, pointing where the ped looks (the west).
-        assert!((to_body(&rows, place, p2) - Vec3::new(0.2, 0.5, 0.4)).length() < 1.0e-3, "{:?}", to_body(&rows, place, p2));
+        assert!(
+            (to_body(&rows, place, p2) - Vec3::new(0.2, 0.5, 0.4)).length() < 1.0e-3,
+            "{:?}",
+            to_body(&rows, place, p2)
+        );
         let barrel = rotate(q2, Vec3::new(1.0, 0.0, 0.0));
-        assert!((barrel - Vec3::new(-1.0, 0.0, 0.0)).length() < 1.0e-3, "{barrel:?}");
+        assert!(
+            (barrel - Vec3::new(-1.0, 0.0, 0.0)).length() < 1.0e-3,
+            "{barrel:?}"
+        );
         // And back with the move of the shots' line.
         assert!((hand_move(&rows, place, &game, &mine, p2) - p).length() < 1.0e-3);
     }

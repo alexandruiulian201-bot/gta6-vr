@@ -89,7 +89,15 @@ pub fn fields(hits: &[Hit]) -> Vec<Field> {
         let (mut idle, mut aim) = ([0; 4], [0; 4]);
         idle[0] = h.idle;
         aim[0] = h.aim;
-        out.push(Field { kind: h.kind, off: h.off, addr: h.addr, len: 1, idle, aim, pointer: h.pointer });
+        out.push(Field {
+            kind: h.kind,
+            off: h.off,
+            addr: h.addr,
+            len: 1,
+            idle,
+            aim,
+            pointer: h.pointer,
+        });
     }
     out
 }
@@ -121,7 +129,13 @@ impl Options {
         let clean = |v: &str| String::from(v.trim().trim_matches('"').trim()).to_ascii_lowercase();
         Options {
             from: from.map(clean).unwrap_or_default(),
-            skip: skip.map(clean).unwrap_or_default().split(',').map(|s| String::from(s.trim())).filter(|s| !s.is_empty()).collect(),
+            skip: skip
+                .map(clean)
+                .unwrap_or_default()
+                .split(',')
+                .map(|s| String::from(s.trim()))
+                .filter(|s| !s.is_empty())
+                .collect(),
             rounds: match aim.map(clean).as_deref() {
                 Some("no" | "false" | "0" | "off") => Rounds::Plain,
                 Some("yes" | "si" | "true" | "1" | "on") => Rounds::Aim,
@@ -143,20 +157,31 @@ struct Test {
 /// The tests of a sweep over `fields`, in order (see the module's text).
 fn plan(fields: &[Field], opts: &Options) -> Vec<Test> {
     let skipped = |name: &str| opts.skip.iter().any(|s| s == name);
-    let usable: Vec<usize> = (0..fields.len()).filter(|&i| !fields[i].pointer && !skipped(&fields[i].name())).collect();
+    let usable: Vec<usize> = (0..fields.len())
+        .filter(|&i| !fields[i].pointer && !skipped(&fields[i].name()))
+        .collect();
     let mut kinds: Vec<u16> = Vec::new();
     for &i in &usable {
         if !kinds.contains(&fields[i].kind) {
             kinds.push(fields[i].kind);
         }
     }
-    let rank = |k: u16| match (FIRST.iter().position(|&f| f == k), RISKY.iter().position(|&r| r == k)) {
+    let rank = |k: u16| match (
+        FIRST.iter().position(|&f| f == k),
+        RISKY.iter().position(|&r| r == k),
+    ) {
         (Some(i), _) => (0, i as u16),
         (None, None) => (1, k),
         (None, Some(i)) => (2, i as u16),
     };
     kinds.sort_by_key(|&k| rank(k));
-    let of_kind = |k: u16| usable.iter().copied().filter(|&i| fields[i].kind == k).collect::<Vec<usize>>();
+    let of_kind = |k: u16| {
+        usable
+            .iter()
+            .copied()
+            .filter(|&i| fields[i].kind == k)
+            .collect::<Vec<usize>>()
+    };
     let group = |name: &str, members: Vec<usize>| Test {
         name: String::from(name),
         what: alloc::format!("{} fields", members.len()),
@@ -179,13 +204,29 @@ fn plan(fields: &[Field], opts: &Options) -> Vec<Test> {
             });
         }
     };
-    let safe_kinds: Vec<u16> = kinds.iter().copied().filter(|k| !RISKY.contains(k)).collect();
-    let mut safe = alloc::vec![Test { name: String::from("nothing"), what: String::from("no field"), fields: Vec::new(), aim: false }];
+    let safe_kinds: Vec<u16> = kinds
+        .iter()
+        .copied()
+        .filter(|k| !RISKY.contains(k))
+        .collect();
+    let mut safe = alloc::vec![Test {
+        name: String::from("nothing"),
+        what: String::from("no field"),
+        fields: Vec::new(),
+        aim: false
+    }];
     for &k in &safe_kinds {
         kind_tests(k, &mut safe);
     }
     if safe_kinds.len() > 1 {
-        safe.push(group("safe", usable.iter().copied().filter(|&i| !RISKY.contains(&fields[i].kind)).collect()));
+        safe.push(group(
+            "safe",
+            usable
+                .iter()
+                .copied()
+                .filter(|&i| !RISKY.contains(&fields[i].kind))
+                .collect(),
+        ));
     }
     let mut risky = Vec::new();
     for &k in kinds.iter().filter(|k| RISKY.contains(*k)) {
@@ -202,9 +243,17 @@ fn plan(fields: &[Field], opts: &Options) -> Vec<Test> {
                 continue;
             }
             for t in &stage {
-                let name = if aim { alloc::format!("{} aim", t.name) } else { t.name.clone() };
+                let name = if aim {
+                    alloc::format!("{} aim", t.name)
+                } else {
+                    t.name.clone()
+                };
                 if !skipped(&name) && !skipped(&t.name) {
-                    out.push(Test { name, aim, ..t.clone() });
+                    out.push(Test {
+                        name,
+                        aim,
+                        ..t.clone()
+                    });
                 }
             }
         }
@@ -332,7 +381,11 @@ impl Run {
         let Some(bases) = io.bases() else {
             return self.end(io, Some("the ped's components cannot be read"));
         };
-        if test.fields.iter().any(|&i| !bases.contains(&(self.fields[i].kind, self.fields[i].base()))) {
+        if test
+            .fields
+            .iter()
+            .any(|&i| !bases.contains(&(self.fields[i].kind, self.fields[i].base())))
+        {
             return self.end(io, Some("the ped's components moved"));
         }
         if !io.key(self.left, true) {
@@ -346,7 +399,12 @@ impl Run {
     /// The ped walks: measure, then write the values.
     fn force(&mut self, now_us: u64, io: &mut impl Io) {
         let test = &self.tests[self.next];
-        self.lines.push(alloc::format!("vr force: #{} {}: {}", self.next, test.name, test.what));
+        self.lines.push(alloc::format!(
+            "vr force: #{} {}: {}",
+            self.next,
+            test.name,
+            test.what
+        ));
         self.before = io.sample();
         self.orig.clear();
         for &i in &test.fields {
@@ -428,7 +486,10 @@ impl Run {
             " (the body had not turned before)"
         } else if body <= FACING && speed > MOVING {
             " HIT"
-        } else if body <= FACING || speed <= MOVING || before.is_some_and(|b| libm::fabsf(libm::fabsf(b.body) - body) > 30.0) {
+        } else if body <= FACING
+            || speed <= MOVING
+            || before.is_some_and(|b| libm::fabsf(libm::fabsf(b.body) - body) > 30.0)
+        {
             " CHANGE"
         } else {
             ""
@@ -459,9 +520,17 @@ impl Run {
 
     fn end(&mut self, io: &mut impl Io, why: Option<&str>) {
         self.release(io);
-        let hits = if self.hits.is_empty() { String::from("none") } else { self.hits.join(", ") };
+        let hits = if self.hits.is_empty() {
+            String::from("none")
+        } else {
+            self.hits.join(", ")
+        };
         self.lines.push(match why {
-            Some(why) => alloc::format!("vr force: stopped at #{} of {}: {why}; hits: {hits}", self.next, self.tests.len()),
+            Some(why) => alloc::format!(
+                "vr force: stopped at #{} of {}: {why}; hits: {hits}",
+                self.next,
+                self.tests.len()
+            ),
             None => alloc::format!("vr force: {} tests done; hits: {hits}", self.tests.len()),
         });
         self.lines.push(String::from("vr force: end"));
@@ -503,7 +572,13 @@ pub(crate) fn press(key: (u16, u16), down: bool) -> bool {
     };
     let input = Input {
         kind: INPUT_KEYBOARD,
-        key: KeyboardInput { vk: key.0, scan: key.1, flags: if down { 0 } else { KEYEVENTF_KEYUP }, time: 0, extra: 0 },
+        key: KeyboardInput {
+            vk: key.0,
+            scan: key.1,
+            flags: if down { 0 } else { KEYEVENTF_KEYUP },
+            time: 0,
+            extra: 0,
+        },
         rest: 0,
     };
     // SAFETY: `SendInput(count, inputs, size of one)` with one well-formed keyboard input.
@@ -575,7 +650,9 @@ fn with<R>(f: impl FnOnce(&mut Option<Run>) -> R) -> Option<R> {
 }
 
 fn writable(addr: usize, len: usize) -> bool {
-    [addr, addr + len - 1].iter().all(|&a| viper_rt::sys::query(a).is_some_and(|r| r.readable() && r.writable()))
+    [addr, addr + len - 1]
+        .iter()
+        .all(|&a| viper_rt::sys::query(a).is_some_and(|r| r.readable() && r.writable()))
 }
 
 /// Whether a sweep is on.
@@ -590,17 +667,25 @@ pub fn start(now_us: u64, armed: bool, opts: &Options) -> Result<String, String>
         return Err(String::from("the game's window is not in front"));
     }
     if armed {
-        return Err(String::from("the ped holds a weapon: put it away first (Ctrl+Num9)"));
+        return Err(String::from(
+            "the ped holds a weapon: put it away first (Ctrl+Num9)",
+        ));
     }
     let all = fields(&crate::probe::candidates()?);
     let pointers = all.iter().filter(|f| f.pointer).count();
     let found = all.len();
-    let usable: Vec<Field> = all.into_iter().filter(|f| f.pointer || writable(f.addr, f.len)).collect();
+    let usable: Vec<Field> = all
+        .into_iter()
+        .filter(|f| f.pointer || writable(f.addr, f.len))
+        .collect();
     let locked = found - usable.len();
     let mut tests = plan(&usable, opts);
     if !opts.from.is_empty() {
         let Some(at) = tests.iter().position(|t| t.name == opts.from) else {
-            return Err(alloc::format!("no test is called '{}' (force_from)", opts.from));
+            return Err(alloc::format!(
+                "no test is called '{}' (force_from)",
+                opts.from
+            ));
         };
         tests.drain(..at);
     }
@@ -633,7 +718,9 @@ pub fn tick(now_us: u64, sample: fn() -> Option<Sample>) -> Vec<String> {
         return Vec::new();
     }
     with(|r| {
-        let Some(run) = r.as_mut() else { return Vec::new() };
+        let Some(run) = r.as_mut() else {
+            return Vec::new();
+        };
         run.step(now_us, &mut Real { sample });
         let lines = core::mem::take(&mut run.lines);
         if run.finished {
@@ -657,7 +744,10 @@ pub fn stop(sample: fn() -> Option<Sample>) -> Vec<String> {
             let mut lines = Vec::new();
             if let Some(run) = r.as_mut() {
                 if !run.finished {
-                    run.end(&mut Real { sample }, Some("stopped by the key or the mod unloading"));
+                    run.end(
+                        &mut Real { sample },
+                        Some("stopped by the key or the mod unloading"),
+                    );
                 }
                 lines = core::mem::take(&mut run.lines);
             }
@@ -677,7 +767,14 @@ mod tests {
     use super::*;
 
     fn hit(kind: u16, base: usize, off: u32, idle: u8, aim: u8) -> Hit {
-        Hit { kind, off, addr: base + off as usize, idle, aim, pointer: false }
+        Hit {
+            kind,
+            off,
+            addr: base + off as usize,
+            idle,
+            aim,
+            pointer: false,
+        }
     }
 
     #[test]
@@ -693,9 +790,18 @@ mod tests {
         hits[3].pointer = true;
         let f = fields(&hits);
         assert_eq!(f.len(), 3);
-        assert_eq!((f[0].off, f[0].len, f[0].aim, f[0].pointer), (0x19, 3, [1, 2, 3, 0], false));
-        assert_eq!((f[1].off, f[1].len, f[1].aim, f[1].pointer), (0x1c, 1, [4, 0, 0, 0], true));
-        assert_eq!((f[2].off, f[2].len, f[2].idle, f[2].aim), (0x1e, 1, [5, 0, 0, 0], [6, 0, 0, 0]));
+        assert_eq!(
+            (f[0].off, f[0].len, f[0].aim, f[0].pointer),
+            (0x19, 3, [1, 2, 3, 0], false)
+        );
+        assert_eq!(
+            (f[1].off, f[1].len, f[1].aim, f[1].pointer),
+            (0x1c, 1, [4, 0, 0, 0], true)
+        );
+        assert_eq!(
+            (f[2].off, f[2].len, f[2].idle, f[2].aim),
+            (0x1e, 1, [5, 0, 0, 0], [6, 0, 0, 0])
+        );
         assert_eq!(f[2].name(), "k70+0x1e");
         assert_eq!(f[2].base(), 0x1000);
     }
@@ -724,7 +830,19 @@ mod tests {
         let p = plan(&f, &Options::parse(None, None, Some("no")));
         assert_eq!(
             names(&p),
-            ["nothing", "k70", "k70+0x19", "k70+0x124", "k51+0x1e0", "k9+0x8", "safe", "k44", "k44+0x10", "k44+0x20", "all"]
+            [
+                "nothing",
+                "k70",
+                "k70+0x19",
+                "k70+0x124",
+                "k51+0x1e0",
+                "k9+0x8",
+                "safe",
+                "k44",
+                "k44+0x10",
+                "k44+0x20",
+                "all"
+            ]
         );
         // The pointer is in no test.
         assert_eq!(p[1].fields.len(), 2);
@@ -744,13 +862,20 @@ mod tests {
     #[test]
     fn skipped_names_leave_fields_out_of_everything_and_groups_out_alone() {
         let f = some_fields();
-        let p = plan(&f, &Options::parse(None, Some(" K70+0x124, k44 ,all aim"), None));
+        let p = plan(
+            &f,
+            &Options::parse(None, Some(" K70+0x124, k44 ,all aim"), None),
+        );
         assert!(!names(&p).contains(&"k70+0x124"));
         assert!(!names(&p).contains(&"k70+0x124 aim"));
         // k70 is left with one field: no test of the group.
         assert!(!names(&p).contains(&"k70"));
         assert!(!names(&p).contains(&"k44") && !names(&p).contains(&"k44 aim"));
-        assert!(names(&p).contains(&"k44+0x10") && names(&p).contains(&"all") && !names(&p).contains(&"all aim"));
+        assert!(
+            names(&p).contains(&"k44+0x10")
+                && names(&p).contains(&"all")
+                && !names(&p).contains(&"all aim")
+        );
         assert_eq!(p.iter().find(|t| t.name == "all").unwrap().fields.len(), 5);
     }
 
@@ -797,12 +922,26 @@ mod tests {
             self.mem[addr - self.base..addr - self.base + bytes.len()].copy_from_slice(bytes);
         }
         fn sample(&mut self) -> Option<Sample> {
-            let Some(left) = self.left else { return Some(Sample { speed: 0.0, body: 0.0, to: None }) };
+            let Some(left) = self.left else {
+                return Some(Sample {
+                    speed: 0.0,
+                    body: 0.0,
+                    to: None,
+                });
+            };
             let side = if left { 90.0 } else { -90.0 };
             Some(if self.mem[self.switch] == self.on {
-                Sample { speed: 1.35, body: 2.0, to: Some(side) }
+                Sample {
+                    speed: 1.35,
+                    body: 2.0,
+                    to: Some(side),
+                }
             } else {
-                Sample { speed: 1.9, body: side, to: Some(0.0) }
+                Sample {
+                    speed: 1.9,
+                    body: side,
+                    to: Some(0.0),
+                }
             })
         }
     }
@@ -854,28 +993,59 @@ mod tests {
         let (mut io, f) = fake();
         io.mem[0x1e0] = 9;
         let tests = plan(&f, &Options::parse(None, None, None));
-        assert_eq!(names(&tests)[..6], ["nothing", "k70", "k70+0x19", "k70+0x2d", "k51+0xe0", "safe"]);
+        assert_eq!(
+            names(&tests)[..6],
+            ["nothing", "k70", "k70+0x19", "k70+0x2d", "k51+0xe0", "safe"]
+        );
         let mut run = Run::new(7, f, tests, 0);
         let lines = sweep(&mut io, &mut run, None);
-        let of = |name: &str| lines.iter().filter(|l| l.contains(&alloc::format!(" {name}: "))).cloned().collect::<Vec<String>>();
+        let of = |name: &str| {
+            lines
+                .iter()
+                .filter(|l| l.contains(&alloc::format!(" {name}: ")))
+                .cloned()
+                .collect::<Vec<String>>()
+        };
         // Each test: a line before it writes and one after.
         assert_eq!(of("nothing").len(), 2);
-        assert!(of("nothing")[1].contains("body 90 -> 90 deg") && !of("nothing")[1].contains("HIT"), "{:?}", of("nothing"));
-        assert!(of("k70")[1].ends_with("(1 of 2 fields) HIT"), "{:?}", of("k70"));
-        assert!(of("k70+0x19")[1].contains("(1 of 1 fields)") && !of("k70+0x19")[1].contains("HIT"));
+        assert!(
+            of("nothing")[1].contains("body 90 -> 90 deg") && !of("nothing")[1].contains("HIT"),
+            "{:?}",
+            of("nothing")
+        );
+        assert!(
+            of("k70")[1].ends_with("(1 of 2 fields) HIT"),
+            "{:?}",
+            of("k70")
+        );
+        assert!(
+            of("k70+0x19")[1].contains("(1 of 1 fields)") && !of("k70+0x19")[1].contains("HIT")
+        );
         assert!(of("k70+0x2d")[0].ends_with("k70+0x2d: 00 -> 01"));
-        assert!(of("k70+0x2d")[1].contains("body 90 -> 2 deg from the view, speed 1.90 -> 1.35, moving 0 -> -90 from the body"), "{:?}", of("k70+0x2d"));
+        assert!(
+            of("k70+0x2d")[1].contains(
+                "body 90 -> 2 deg from the view, speed 1.90 -> 1.35, moving 0 -> -90 from the body"
+            ),
+            "{:?}",
+            of("k70+0x2d")
+        );
         assert!(of("k70+0x2d")[1].ends_with("0 found a value changed back (0 of 1 fields) HIT"));
         assert!(!of("k51+0xe0")[1].contains("HIT"));
         assert!(of("safe")[1].ends_with("HIT") && of("safe aim")[1].ends_with("HIT"));
-        assert_eq!(lines[lines.len() - 2], "vr force: 12 tests done; hits: k70, k70+0x2d, safe, k70 aim, k70+0x2d aim, safe aim");
+        assert_eq!(
+            lines[lines.len() - 2],
+            "vr force: 12 tests done; hits: k70, k70+0x2d, safe, k70 aim, k70+0x2d aim, safe aim"
+        );
         assert_eq!(lines[lines.len() - 1], "vr force: end");
         // The bytes are back (the one the game fights is the game's), the keys up, the sides in turns.
         assert_eq!((io.mem[0x2d], io.mem[0x1e0], io.mem[0x19]), (0, 9, 0));
         assert_eq!(io.left, None);
         assert!(!io.aim);
         assert_eq!(io.aims, 6);
-        assert_eq!(io.keys[..4], [(true, true), (true, false), (false, true), (false, false)]);
+        assert_eq!(
+            io.keys[..4],
+            [(true, true), (true, false), (false, true), (false, false)]
+        );
         assert_eq!(io.keys.len(), 24);
     }
 
@@ -891,7 +1061,10 @@ mod tests {
         let lines = sweep(&mut io, &mut run, Some(1_500_000));
         assert_eq!(lines.len(), 3, "{lines:?}");
         assert_eq!(lines[0], "vr force: #0 k70 aim: 2 fields");
-        assert_eq!(lines[1], "vr force: stopped at #0 of 5: the game's window is not in front; hits: none");
+        assert_eq!(
+            lines[1],
+            "vr force: stopped at #0 of 5: the game's window is not in front; hits: none"
+        );
         assert_eq!((io.mem[0x19], io.mem[0x2d]), (0, 0));
         assert_eq!(io.left, None);
         assert!(!io.aim);
@@ -906,7 +1079,10 @@ mod tests {
         let at = tests.iter().position(|t| t.name == "k51+0xe0").unwrap();
         let mut run = Run::new(7, f, tests[at..].to_vec(), 0);
         let lines = sweep(&mut io, &mut run, None);
-        assert_eq!(lines[0], "vr force: stopped at #0 of 2: the ped's components moved; hits: none");
+        assert_eq!(
+            lines[0],
+            "vr force: stopped at #0 of 2: the ped's components moved; hits: none"
+        );
         assert!(io.keys.is_empty());
         assert!(io.mem.iter().all(|b| *b == 0));
     }
@@ -923,7 +1099,11 @@ mod tests {
 
     #[test]
     fn options_read_the_settings() {
-        let o = Options::parse(Some(" \"K44+0x1A0 aim\" "), Some("k70+0x124,, K44 "), Some("Si"));
+        let o = Options::parse(
+            Some(" \"K44+0x1A0 aim\" "),
+            Some("k70+0x124,, K44 "),
+            Some("Si"),
+        );
         assert_eq!(o.from, "k44+0x1a0 aim");
         assert_eq!(o.skip, ["k70+0x124", "k44"]);
         assert_eq!(o.rounds, Rounds::Aim);
