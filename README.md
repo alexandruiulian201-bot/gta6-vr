@@ -77,6 +77,12 @@ To hack on VIper itself at the same time, point `viper_vr/Cargo.toml` at a local
 2. Connect the headset with Virtual Desktop **before** starting the game.
 3. Start the game through VIper/Darner. The host shows the game on a flat screen in the headset.
 4. With NumLock on, press **Numpad0** to turn VR on or off. **Numpad5** recenters.
+5. Dress the player in a **short-sleeved top** (a T-shirt). A long sleeve doesn't follow the arm
+   that the controller moves: its cuff goes with the hand, but the rest of the sleeve stays where
+   the game's animation put the arm. The arm then looks cut off at the wrist, with stretched strips
+   of cloth. This is not solved yet (see the notes at the top of `viper_vr/src/pose.rs`). With a
+   short sleeve the arms and hands look whole, though the sleeve can still stretch for a moment
+   when the arm is far from the game's pose, for example holding the pistol with both hands.
 
 Mod keys (numpad, NumLock on):
 
