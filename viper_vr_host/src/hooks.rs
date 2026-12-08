@@ -37,6 +37,9 @@ const SLOT_CREATE_SWAP_CHAIN_FOR_HWND: usize = 15;
 /// `IDXGISwapChain::Present` and `IDXGISwapChain1::Present1`.
 const SLOT_PRESENT: usize = 8;
 const SLOT_PRESENT1: usize = 22;
+/// `ID3D12CommandQueue::ExecuteCommandLists`.
+const SLOT_EXECUTE_COMMAND_LISTS: usize = 10;
+type ExecuteCommandLists = unsafe extern "system" fn(*mut c_void, u32, *const *mut c_void);
 const DXGI_PRESENT_TEST: u32 = 1;
 
 static ORIG_FACTORY1: AtomicUsize = AtomicUsize::new(0);
@@ -69,26 +72,29 @@ unsafe fn write_ptr(at: *mut usize, value: usize) -> bool {
 }
 
 /// Puts `hook` in `slot` of the method table of `object` (once per table).
-unsafe fn patch_method(object: *mut c_void, slot: usize, hook: usize, what: &str) {
+/// Returns whether the hook is in place.
+unsafe fn patch_method(object: *mut c_void, slot: usize, hook: usize, what: &str) -> bool {
     let table = *(object as *const usize);
     let at = (table as *mut usize).add(slot);
     let mut patched = PATCHED.lock().unwrap_or_else(|e| e.into_inner());
     if patched.iter().any(|e| e.0 == table && e.1 == slot) {
-        return;
+        return true;
     }
     let current = at.read_volatile();
     if current == hook {
-        return;
+        return true;
     }
     // Recorded before the slot changes: a call through it finds its original at once.
     patched.push((table, slot, current));
     drop(patched);
     if write_ptr(at, hook) {
         log!("hook: {what} (method table {table:#x}, slot {slot})");
+        true
     } else {
         let mut patched = PATCHED.lock().unwrap_or_else(|e| e.into_inner());
         patched.retain(|e| !(e.0 == table && e.1 == slot));
         log!("hook: {what} could NOT be installed (the method table is not writable)");
+        false
     }
 }
 
@@ -174,6 +180,11 @@ pub(crate) fn install() {
         if !any {
             log!("no DXGI factory import to hook: this program is not the Darner this DLL was written for; nothing will be shown in the headset");
         }
+    }
+    if crate::config::get().stereo_hooks {
+        crate::depth::install();
+    } else {
+        log!("depth: stereo_hooks = false in the settings: the depth is not looked for, so no stereo picture in this run");
     }
     if crate::config::get().controllers {
         crate::pad::install();
@@ -286,6 +297,18 @@ unsafe fn on_swap_chain(chain: *mut c_void, device: *mut c_void) {
         hook_present1 as *const () as usize,
         "IDXGISwapChain1::Present1",
     );
+    if crate::config::get().stereo_hooks {
+        // Every queue of the device is of the same class: the lists the title's frames are made
+        // of pass through this, whichever queue larp submits them on.
+        if patch_method(
+            queue.as_raw(),
+            SLOT_EXECUTE_COMMAND_LISTS,
+            hook_execute_command_lists as *const () as usize,
+            "ID3D12CommandQueue::ExecuteCommandLists",
+        ) {
+            crate::depth::EXECUTE_HOOKED.store(true, Ordering::SeqCst);
+        }
+    }
     crate::capture::swap_chain_made(chain1, queue);
 }
 
@@ -333,4 +356,23 @@ unsafe extern "system" fn hook_present1(
         IN_PRESENT.with(|c| c.set(false));
     }
     hr
+}
+
+unsafe extern "system" fn hook_execute_command_lists(
+    this: *mut c_void,
+    count: u32,
+    lists: *const *mut c_void,
+) {
+    let table = *(this as *const usize);
+    let Some(orig) = original(table, SLOT_EXECUTE_COMMAND_LISTS)
+        .or_else(|| any_original(SLOT_EXECUTE_COMMAND_LISTS))
+    else {
+        return;
+    };
+    // Before the lists go to the card: what is presented after this is drawn with them.
+    if !crate::DISABLED.load(Ordering::Relaxed) {
+        crate::depth::on_execute(count, lists);
+    }
+    let orig: ExecuteCommandLists = std::mem::transmute(orig);
+    orig(this, count, lists)
 }

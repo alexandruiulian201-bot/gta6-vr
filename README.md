@@ -5,11 +5,12 @@ A virtual reality mod for GTA VI running on [Darner](https://git.gtahub.st/Trust
 [VIper](https://github.com/viper-community/viper), made for the **Meta Quest 3** with
 **Virtual Desktop** (VDXR OpenXR runtime). Other OpenXR headsets may work but are untested.
 
-> **Status: early and experimental (viper_vr 0.9.20, viper_vr_host 0.3.1).** Working: head-tracked
-> camera with a mono view in the headset (same picture in both eyes), Quest Touch controllers as
-> the game's Xbox pad, walking sideways and backwards without turning (VRIK-style), the right
-> arm following the controller, shots from the gun in your hand and a red aim dot. Not yet: stereo
-> 3D, the left arm, a visible body in first person, holsters, driving in VR. Expect crashes.
+> **Status: early and experimental (viper_vr 0.9.22, viper_vr_host 0.4.2).** Working: head-tracked
+> camera, Quest Touch controllers as the game's Xbox pad, walking sideways and backwards without
+> turning (VRIK-style), the right arm following the controller, shots from the gun in your hand
+> and a red aim dot, first person in cars (hands on the wheel). New and still a test: stereo 3D
+> built from the game's depth (larp + DLSS only; `stereo` in `viper_vr_host.toml`). Not yet: the
+> left arm, long sleeves that follow the arm, holsters. Expect crashes.
 
 The long-term goal is something like VRIK for Skyrim: full body, arms that follow your hands (IK),
 aiming with your hands, holsters and gestures. See the [roadmap](#roadmap).
@@ -111,13 +112,13 @@ scale, Ctrl+Alt+Home re-center the flat screen, Ctrl+Alt+End cycle mode.
 
 ## Roadmap
 
-1. **VR base**: smooth head-tracked camera ✅, picture in the headset (mono) ✅, larp support ✅,
-   depth-based stereo.
+1. **VR base**: smooth head-tracked camera ✅, picture in the headset ✅, larp support ✅,
+   depth-based stereo (testing).
 2. **Quest controllers** as the game's pad ✅.
 3. **Body and arm IK**: right arm from the controller ✅ (the long sleeve still stays behind), left
    arm, a body you can see.
 4. **Hand aiming** ✅ (shots from the gun, aim dot), holsters, gestures.
-5. Driving in VR, steering wheel, calibration.
+5. Driving in VR (first-person car camera ✅), steering wheel, calibration.
 
 Good first contributions: testing on other headsets/runtimes, depth buffer access for stereo, the
 sleeve/clothes that don't follow the moved arm, the left arm, driving in first person. See

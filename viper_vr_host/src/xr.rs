@@ -36,8 +36,8 @@ use crate::capture::{self, Frame, SHARED, SLOTS};
 use crate::config::{self, Config, Mode};
 use crate::math::{self, Pose};
 use crate::padmap::{Mapper, Touch};
-use crate::render::Renderer;
-use crate::{log, manifest, pad, shm, DISABLED};
+use crate::render::{Renderer, Stereo};
+use crate::{depth, log, manifest, pad, shm, DISABLED};
 
 /// Head poses remembered by their sequence number (about 5 s at 90 a second).
 const HISTORY: usize = 512;
@@ -417,7 +417,10 @@ const VK_NEXT: i32 = 0x22;
 const VK_END: i32 = 0x23;
 const VK_HOME: i32 = 0x24;
 const VK_LEFT: i32 = 0x25;
+const VK_UP: i32 = 0x26;
 const VK_RIGHT: i32 = 0x27;
+const VK_DOWN: i32 = 0x28;
+const VK_INSERT: i32 = 0x2D;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
@@ -427,15 +430,21 @@ enum Action {
     Bigger,
     Recentre,
     NextMode,
+    StereoToggle,
+    StereoMore,
+    StereoLess,
 }
 
-const KEYS: [(i32, Action, bool); 6] = [
+const KEYS: [(i32, Action, bool); 9] = [
     (VK_PRIOR, Action::DelayUp, false),
     (VK_NEXT, Action::DelayDown, false),
     (VK_LEFT, Action::Smaller, true),
     (VK_RIGHT, Action::Bigger, true),
     (VK_HOME, Action::Recentre, false),
     (VK_END, Action::NextMode, false),
+    (VK_INSERT, Action::StereoToggle, false),
+    (VK_UP, Action::StereoMore, true),
+    (VK_DOWN, Action::StereoLess, true),
 ];
 
 struct Keys {
@@ -519,6 +528,8 @@ struct Shown {
     fov_deg: f32,
     width: u32,
     height: u32,
+    /// It is in the two eye swapchains (a picture for each eye), not in the one for both.
+    stereo: bool,
 }
 
 #[derive(Default)]
@@ -534,6 +545,12 @@ struct Stats {
     skipped: u64,
     /// Headset frames in which each hand (left, right) was placed.
     hands: [u32; 2],
+    /// Pictures drawn for each eye apart, and the depth counters at the last report.
+    stereo_pictures: u32,
+    flat_for_no_depth: u32,
+    depth_copies: u64,
+    depth_submitted: u64,
+    evaluates: u64,
 }
 
 struct Session<'a> {
@@ -549,6 +566,12 @@ struct Session<'a> {
     state: xr::SessionState,
     running: bool,
     chain: Option<Chain>,
+    /// The swapchains of the stereo picture (left, right), and what they were made for (the
+    /// game picture's size and the settings' widest eye picture).
+    eyes: Option<[Chain; 2]>,
+    eye_key: (u32, u32, u32),
+    /// The distance between the eyes, metres, as the runtime last said.
+    ipd: f32,
     shown: Option<Shown>,
     last_serial: u64,
     history: Vec<(u32, Pose)>,
@@ -733,6 +756,9 @@ impl<'a> Session<'a> {
             state: xr::SessionState::UNKNOWN,
             running: false,
             chain: None,
+            eyes: None,
+            eye_key: (0, 0, 0),
+            ipd: 0.0,
             shown: None,
             last_serial: 0,
             history: vec![(0, Pose::IDENTITY); HISTORY],
@@ -891,6 +917,7 @@ impl<'a> Session<'a> {
     /// is gone.
     fn idle(&mut self) {
         capture::WANT_FRAMES.store(false, Ordering::Relaxed);
+        depth::XR_WANTS.store(false, Ordering::Relaxed);
         if self.pose_published {
             self.pose_published = false;
             shm::unpublish_pose();
@@ -1111,6 +1138,23 @@ impl<'a> Session<'a> {
                     });
                     log!("hotkey: mode = {:?}", c.mode);
                 }
+                Action::StereoToggle => {
+                    let c = config::update(|c| c.stereo = !c.stereo);
+                    log!(
+                        "hotkey: stereo = {} (to keep it, write it in viper_vr_host.toml)",
+                        c.stereo
+                    );
+                }
+                Action::StereoMore | Action::StereoLess => {
+                    let c = config::update(|c| {
+                        c.stereo_strength += if action == Action::StereoMore {
+                            0.1
+                        } else {
+                            -0.1
+                        }
+                    });
+                    log!("hotkey: stereo_strength = {:.1} (to keep it, write it in viper_vr_host.toml)", c.stereo_strength);
+                }
             }
         }
     }
@@ -1187,7 +1231,155 @@ impl<'a> Session<'a> {
         if let Some(chain) = self.chain.take() {
             (self.rt.api.destroy_swapchain)(chain.handle);
         }
-        self.shown = None;
+        if self.shown.is_some_and(|s| !s.stereo) {
+            self.shown = None;
+        }
+    }
+
+    unsafe fn drop_eyes(&mut self) {
+        self.renderer.clear_eye_targets();
+        if let Some(eyes) = self.eyes.take() {
+            for eye in eyes {
+                (self.rt.api.destroy_swapchain)(eye.handle);
+            }
+        }
+        if self.shown.is_some_and(|s| s.stereo) {
+            self.shown = None;
+        }
+    }
+
+    /// A swapchain of `width` x `height` and its images; nothing is left behind on failure.
+    unsafe fn make_swapchain(
+        &self,
+        format: i64,
+        width: u32,
+        height: u32,
+    ) -> Result<(xr::Swapchain, Vec<*mut c_void>), String> {
+        let api = &self.rt.api;
+        let info = xr::SwapchainCreateInfo {
+            ty: xr::StructureType::SWAPCHAIN_CREATE_INFO,
+            next: std::ptr::null(),
+            create_flags: xr::SwapchainCreateFlags::EMPTY,
+            usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT
+                | xr::SwapchainUsageFlags::SAMPLED,
+            format,
+            sample_count: 1,
+            width,
+            height,
+            face_count: 1,
+            array_size: 1,
+            mip_count: 1,
+        };
+        let mut handle = xr::Swapchain::NULL;
+        check(
+            "xrCreateSwapchain",
+            (api.create_swapchain)(self.handle, &info, &mut handle),
+        )?;
+        let images = (|| {
+            let mut count = 0u32;
+            check(
+                "xrEnumerateSwapchainImages",
+                (api.enumerate_swapchain_images)(handle, 0, &mut count, std::ptr::null_mut()),
+            )?;
+            let mut images = vec![
+                xr::SwapchainImageD3D12KHR {
+                    ty: xr::StructureType::SWAPCHAIN_IMAGE_D3D12_KHR,
+                    next: std::ptr::null_mut(),
+                    texture: std::ptr::null_mut(),
+                };
+                count as usize
+            ];
+            check(
+                "xrEnumerateSwapchainImages",
+                (api.enumerate_swapchain_images)(
+                    handle,
+                    count,
+                    &mut count,
+                    images.as_mut_ptr().cast(),
+                ),
+            )?;
+            Ok::<Vec<*mut c_void>, String>(
+                images
+                    .iter()
+                    .take(count as usize)
+                    .map(|i| i.texture)
+                    .collect(),
+            )
+        })();
+        match images {
+            Ok(raw) => Ok((handle, raw)),
+            Err(e) => {
+                (api.destroy_swapchain)(handle);
+                Err(e)
+            }
+        }
+    }
+
+    /// The two headset swapchains (left, right) of the stereo picture, for game pictures of
+    /// `width` x `height`, each at most `widest` pixels wide (0: as the game's).
+    unsafe fn ensure_eyes(&mut self, width: u32, height: u32, widest: u32) -> Result<(), String> {
+        let key = (width, height, widest);
+        if self.eyes.is_some() && self.eye_key == key {
+            return Ok(());
+        }
+        self.drop_eyes();
+        let (mut w, mut h) = (width.max(1), height.max(1));
+        if widest > 0 && w > widest {
+            h = ((u64::from(h) * u64::from(widest)) / u64::from(w)).max(1) as u32;
+            w = widest;
+        }
+        let (w, h) = math::fit(w, h, self.max_size.0, self.max_size.1);
+        let Some(format) = math::choose_format(&self.formats) else {
+            return Err(format!(
+                "the runtime offers no 8-bit colour format for its pictures (it offers {:?})",
+                self.formats
+            ));
+        };
+        let (left, left_raw) = self.make_swapchain(format, w, h)?;
+        let (right, right_raw) = match self.make_swapchain(format, w, h) {
+            Ok(r) => r,
+            Err(e) => {
+                (self.rt.api.destroy_swapchain)(left);
+                return Err(e);
+            }
+        };
+        let chain = |handle| Chain {
+            handle,
+            width: w,
+            height: h,
+            source: (width, height),
+            released: false,
+        };
+        // Owned from here: a failure below destroys them through `drop_eyes`.
+        self.eyes = Some([chain(left), chain(right)]);
+        self.eye_key = key;
+        self.renderer
+            .set_eye_targets([&left_raw, &right_raw], DXGI_FORMAT(format as i32), w, h)?;
+        log!(
+            "headset: stereo: two swapchains of {w}x{h} (left, right), format {format}, {} images each, for game pictures of {width}x{height}",
+            left_raw.len()
+        );
+        Ok(())
+    }
+
+    /// How each eye's picture is made from `frame` and its depth.
+    fn stereo_of(&self, cfg: &Config, frame: &Frame) -> Stereo {
+        let fov_deg = if frame.fov_deg >= GAME_FOV_MIN * 0.5 {
+            frame.fov_deg
+        } else {
+            self.game_fov_deg.max(GAME_FOV_MIN)
+        };
+        // The picture as the game drew it (not as `image_scale` shows it).
+        let (th, _) =
+            math::fov_tangents(fov_deg, frame.width, frame.height, cfg.fov_horizontal, 1.0);
+        Stereo {
+            k: math::stereo_shift(self.ipd * cfg.stereo_strength, cfg.stereo_near, th),
+            max_shift: cfg.stereo_max,
+            steps: cfg.stereo_steps,
+            inverted: true,
+            show_depth: cfg.stereo_show_depth,
+            bars: cfg.stereo_bars,
+        }
     }
 
     /// The headset swapchain for game pictures of `width` x `height`.
@@ -1263,43 +1455,66 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// Draws the newest game picture into the headset swapchain, when there is a new one.
-    unsafe fn take_picture(&mut self) -> Result<(), String> {
-        let (width, height) = {
+    /// Draws the newest game picture into the headset swapchain (or, in stereo, a picture for
+    /// each eye into the two eye swapchains), when there is a new one.
+    unsafe fn take_picture(&mut self, cfg: &Config) -> Result<(), String> {
+        let (width, height, has_depth) = {
             let shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
             match &shared.latest {
-                Some(f) if f.serial != self.last_serial => (f.width, f.height),
+                Some(f) if f.serial != self.last_serial => (f.width, f.height, f.depth.is_some()),
                 _ => return Ok(()),
             }
         };
-        self.ensure_chain(width, height)?;
+        let around = match cfg.mode {
+            Mode::Screen => false,
+            Mode::Vr => true,
+            Mode::Auto => self.vr,
+        };
+        // A picture for each eye while the picture is shown around the head, its depth is there
+        // and the runtime says how far apart the eyes are.
+        let wants_stereo = cfg.stereo && around && (0.04..0.09).contains(&self.ipd);
+        let stereo = wants_stereo && has_depth;
+        if wants_stereo && !has_depth {
+            self.stats.flat_for_no_depth += 1;
+        }
+        if stereo {
+            self.ensure_eyes(width, height, cfg.stereo_width)?;
+        } else {
+            self.ensure_chain(width, height)?;
+        }
         if !self.renderer.ready() {
             self.stats.not_ready += 1;
             return Ok(());
         }
         let api = &self.rt.api;
-        let Some(chain) = self.chain.as_mut() else {
-            return Ok(());
+        let handles: Vec<xr::Swapchain> = match (stereo, self.eyes.as_ref(), self.chain.as_ref()) {
+            (true, Some(eyes), _) => vec![eyes[0].handle, eyes[1].handle],
+            (false, _, Some(chain)) => vec![chain.handle],
+            _ => return Ok(()),
         };
 
-        let mut index = 0u32;
-        check(
-            "xrAcquireSwapchainImage",
-            (api.acquire_swapchain_image)(chain.handle, std::ptr::null(), &mut index),
-        )?;
-        let wait = xr::SwapchainImageWaitInfo {
-            ty: xr::StructureType::SWAPCHAIN_IMAGE_WAIT_INFO,
-            next: std::ptr::null(),
-            timeout: xr::Duration::from_nanos(2_000_000_000),
-        };
-        if check(
-            "xrWaitSwapchainImage",
-            (api.wait_swapchain_image)(chain.handle, &wait),
-        )? == xr::Result::TIMEOUT_EXPIRED
-        {
-            return Err(
-                "xrWaitSwapchainImage: the runtime did not hand over an image in 2 s".into(),
-            );
+        let mut indices = [0usize; 2];
+        for (i, handle) in handles.iter().enumerate() {
+            let mut index = 0u32;
+            check(
+                "xrAcquireSwapchainImage",
+                (api.acquire_swapchain_image)(*handle, std::ptr::null(), &mut index),
+            )?;
+            let wait = xr::SwapchainImageWaitInfo {
+                ty: xr::StructureType::SWAPCHAIN_IMAGE_WAIT_INFO,
+                next: std::ptr::null(),
+                timeout: xr::Duration::from_nanos(2_000_000_000),
+            };
+            if check(
+                "xrWaitSwapchainImage",
+                (api.wait_swapchain_image)(*handle, &wait),
+            )? == xr::Result::TIMEOUT_EXPIRED
+            {
+                return Err(
+                    "xrWaitSwapchainImage: the runtime did not hand over an image in 2 s".into(),
+                );
+            }
+            indices[i] = index as usize;
         }
 
         // Taken only now: from here to the draw nothing can fail, and the draw signals the read
@@ -1321,20 +1536,36 @@ impl<'a> Session<'a> {
             }
         };
         let drawn = match &taken {
-            Some((frame, fence, value)) => self.renderer.draw(index as usize, frame, fence, *value),
+            // (A frame that came without its depth in between is drawn the same for both eyes.)
+            Some((frame, fence, value)) if stereo => {
+                let how = self.stereo_of(cfg, frame);
+                self.renderer
+                    .draw_stereo(indices, frame, &how, fence, *value)
+            }
+            Some((frame, fence, value)) => self.renderer.draw(indices[0], frame, fence, *value),
             None => Ok(()),
         };
-        check(
-            "xrReleaseSwapchainImage",
-            (api.release_swapchain_image)(chain.handle, std::ptr::null()),
-        )?;
+        for handle in &handles {
+            check(
+                "xrReleaseSwapchainImage",
+                (api.release_swapchain_image)(*handle, std::ptr::null()),
+            )?;
+        }
         drawn?;
         let Some((frame, _, _)) = taken else {
             // The picture went away in between (a new swap chain): the image was released as it
             // was; nothing new to show.
             return Ok(());
         };
-        chain.released = true;
+        if stereo {
+            if let Some(eyes) = self.eyes.as_mut() {
+                eyes[0].released = true;
+                eyes[1].released = true;
+            }
+            self.stats.stereo_pictures += 1;
+        } else if let Some(chain) = self.chain.as_mut() {
+            chain.released = true;
+        }
         self.last_serial = frame.serial;
         self.stats.pictures += 1;
         let pose = self.pose_of(frame.pose_seq);
@@ -1346,6 +1577,7 @@ impl<'a> Session<'a> {
             fov_deg: frame.fov_deg,
             width: frame.width,
             height: frame.height,
+            stereo,
         });
         // Around the head or flat: changed only when a few pictures in a row agree.
         let wants_vr = frame.head_driven && pose.is_some();
@@ -1396,6 +1628,9 @@ impl<'a> Session<'a> {
             xr::Time::from_nanos(time.as_nanos() + (f64::from(cfg.predict_ms) * 1e6) as i64);
         let (head, placed) = self.locate_head(ahead)?;
         let eyes = self.locate_eyes(time);
+        if let Some((ipd, _)) = eyes {
+            self.ipd = ipd;
+        }
         self.publish(&cfg, head, placed, eyes);
         self.hotkeys(&cfg);
         let cfg = config::get();
@@ -1403,69 +1638,87 @@ impl<'a> Session<'a> {
         self.publish_hands(touch, ahead);
 
         capture::WANT_FRAMES.store(render, Ordering::Relaxed);
+        let around = match cfg.mode {
+            Mode::Screen => false,
+            Mode::Vr => true,
+            Mode::Auto => self.vr,
+        };
+        depth::XR_WANTS.store(render && cfg.stereo && around, Ordering::Relaxed);
         if render {
-            self.take_picture()?;
+            self.take_picture(&cfg)?;
         }
 
         let mut layers: Vec<*const xr::CompositionLayerBaseHeader> = Vec::new();
         let views;
         let projection;
         let quad;
-        if let (true, Some(chain), Some(shown)) = (
-            render,
-            self.chain.as_ref().filter(|c| c.released),
-            self.shown,
-        ) {
-            self.stats.rendered += 1;
-            let sub_image = xr::SwapchainSubImage {
-                swapchain: chain.handle,
-                image_rect: xr::Rect2Di {
-                    offset: xr::Offset2Di { x: 0, y: 0 },
-                    extent: xr::Extent2Di {
-                        width: chain.width as i32,
-                        height: chain.height as i32,
-                    },
+        // What the last picture was drawn into: the two eye swapchains, or the one for both.
+        let eyes_ready = self
+            .eyes
+            .as_ref()
+            .filter(|e| e[0].released && e[1].released);
+        let chain_ready = self.chain.as_ref().filter(|c| c.released);
+        let sub_image = |chain: &Chain| xr::SwapchainSubImage {
+            swapchain: chain.handle,
+            image_rect: xr::Rect2Di {
+                offset: xr::Offset2Di { x: 0, y: 0 },
+                extent: xr::Extent2Di {
+                    width: chain.width as i32,
+                    height: chain.height as i32,
                 },
-                image_array_index: 0,
+            },
+            image_array_index: 0,
+        };
+        // The field of view a picture drawn by the game with `shown` covers.
+        let fov_of = |shown: &Shown| {
+            let fov_deg = if shown.fov_deg >= GAME_FOV_MIN * 0.5 {
+                shown.fov_deg
+            } else {
+                self.game_fov_deg.max(GAME_FOV_MIN)
             };
-            let vr = match cfg.mode {
-                Mode::Screen => false,
-                Mode::Vr => true,
-                Mode::Auto => self.vr,
-            };
-            if vr {
+            let (th, tv) = math::fov_tangents(
+                fov_deg,
+                shown.width,
+                shown.height,
+                cfg.fov_horizontal,
+                cfg.image_scale,
+            );
+            xr::Fovf {
+                angle_left: -th.atan(),
+                angle_right: th.atan(),
+                angle_up: tv.atan(),
+                angle_down: -tv.atan(),
+            }
+        };
+        match (render, self.shown, eyes_ready, chain_ready) {
+            (true, Some(shown), Some(eyes), _) if shown.stereo => {
+                self.stats.rendered += 1;
                 self.stats.vr_frames += 1;
                 self.anchor = None;
-                // The pose the game drew this picture with; without one (forced VR mode, or a
-                // label too old), the head now: the picture then moves with the head.
+                // The pose the game drew the picture with; each eye's picture was made for that
+                // eye's own place, half the distance between the eyes to its side.
                 let pose = shown.pose.or(self.head).unwrap_or(Pose::IDENTITY);
-                let fov_deg = if shown.fov_deg >= GAME_FOV_MIN * 0.5 {
-                    shown.fov_deg
-                } else {
-                    self.game_fov_deg.max(GAME_FOV_MIN)
+                let fov = fov_of(&shown);
+                let view = |eye: usize| {
+                    let side = if eye == 0 { -0.5 } else { 0.5 } * self.ipd;
+                    let offset = math::rotate(pose.q, [side, 0.0, 0.0]);
+                    let at = Pose {
+                        q: pose.q,
+                        p: [
+                            pose.p[0] + offset[0],
+                            pose.p[1] + offset[1],
+                            pose.p[2] + offset[2],
+                        ],
+                    };
+                    xr::CompositionLayerProjectionView {
+                        ty: xr::StructureType::COMPOSITION_LAYER_PROJECTION_VIEW,
+                        next: std::ptr::null(),
+                        pose: to_xr(at),
+                        fov,
+                        sub_image: sub_image(&eyes[eye]),
+                    }
                 };
-                let (th, tv) = math::fov_tangents(
-                    fov_deg,
-                    shown.width,
-                    shown.height,
-                    cfg.fov_horizontal,
-                    cfg.image_scale,
-                );
-                let fov = xr::Fovf {
-                    angle_left: -th.atan(),
-                    angle_right: th.atan(),
-                    angle_up: tv.atan(),
-                    angle_down: -tv.atan(),
-                };
-                // One flat picture for both eyes, from the head's own place: it is seen far away.
-                let view = || xr::CompositionLayerProjectionView {
-                    ty: xr::StructureType::COMPOSITION_LAYER_PROJECTION_VIEW,
-                    next: std::ptr::null(),
-                    pose: to_xr(pose),
-                    fov,
-                    sub_image,
-                };
-                views = [view(), view()];
+                views = [view(0), view(1)];
                 projection = xr::CompositionLayerProjection {
                     ty: xr::StructureType::COMPOSITION_LAYER_PROJECTION,
                     next: std::ptr::null(),
@@ -1475,31 +1728,67 @@ impl<'a> Session<'a> {
                     views: views.as_ptr(),
                 };
                 layers.push((&projection as *const xr::CompositionLayerProjection).cast());
-            } else {
-                let anchor = *self
-                    .anchor
-                    .get_or_insert_with(|| math::anchor_of(self.head.unwrap_or(Pose::IDENTITY)));
-                let pose = math::screen_pose(anchor, cfg.screen_distance);
-                let aspect = if shown.width > 0 {
-                    shown.height as f32 / shown.width as f32
-                } else {
-                    9.0 / 16.0
-                };
-                quad = xr::CompositionLayerQuad {
-                    ty: xr::StructureType::COMPOSITION_LAYER_QUAD,
-                    next: std::ptr::null(),
-                    layer_flags: xr::CompositionLayerFlags::EMPTY,
-                    space: self.local,
-                    eye_visibility: xr::EyeVisibility::BOTH,
-                    sub_image,
-                    pose: to_xr(pose),
-                    size: xr::Extent2Df {
-                        width: cfg.screen_width,
-                        height: cfg.screen_width * aspect,
-                    },
-                };
-                layers.push((&quad as *const xr::CompositionLayerQuad).cast());
             }
+            (true, Some(shown), _, Some(chain)) if !shown.stereo => {
+                self.stats.rendered += 1;
+                let sub_image = sub_image(chain);
+                let vr = match cfg.mode {
+                    Mode::Screen => false,
+                    Mode::Vr => true,
+                    Mode::Auto => self.vr,
+                };
+                if vr {
+                    self.stats.vr_frames += 1;
+                    self.anchor = None;
+                    // The pose the game drew this picture with; without one (forced VR mode, or a
+                    // label too old), the head now: the picture then moves with the head.
+                    let pose = shown.pose.or(self.head).unwrap_or(Pose::IDENTITY);
+                    let fov = fov_of(&shown);
+                    // One flat picture for both eyes, from the head's own place: it is seen far away.
+                    let view = || xr::CompositionLayerProjectionView {
+                        ty: xr::StructureType::COMPOSITION_LAYER_PROJECTION_VIEW,
+                        next: std::ptr::null(),
+                        pose: to_xr(pose),
+                        fov,
+                        sub_image,
+                    };
+                    views = [view(), view()];
+                    projection = xr::CompositionLayerProjection {
+                        ty: xr::StructureType::COMPOSITION_LAYER_PROJECTION,
+                        next: std::ptr::null(),
+                        layer_flags: xr::CompositionLayerFlags::EMPTY,
+                        space: self.local,
+                        view_count: 2,
+                        views: views.as_ptr(),
+                    };
+                    layers.push((&projection as *const xr::CompositionLayerProjection).cast());
+                } else {
+                    let anchor = *self.anchor.get_or_insert_with(|| {
+                        math::anchor_of(self.head.unwrap_or(Pose::IDENTITY))
+                    });
+                    let pose = math::screen_pose(anchor, cfg.screen_distance);
+                    let aspect = if shown.width > 0 {
+                        shown.height as f32 / shown.width as f32
+                    } else {
+                        9.0 / 16.0
+                    };
+                    quad = xr::CompositionLayerQuad {
+                        ty: xr::StructureType::COMPOSITION_LAYER_QUAD,
+                        next: std::ptr::null(),
+                        layer_flags: xr::CompositionLayerFlags::EMPTY,
+                        space: self.local,
+                        eye_visibility: xr::EyeVisibility::BOTH,
+                        sub_image,
+                        pose: to_xr(pose),
+                        size: xr::Extent2Df {
+                            width: cfg.screen_width,
+                            height: cfg.screen_width * aspect,
+                        },
+                    };
+                    layers.push((&quad as *const xr::CompositionLayerQuad).cast());
+                }
+            }
+            _ => {}
         }
         let end = xr::FrameEndInfo {
             ty: xr::StructureType::FRAME_END_INFO,
@@ -1528,11 +1817,14 @@ impl<'a> Session<'a> {
         let presents = capture::PRESENTS.load(Ordering::Relaxed);
         let copies = capture::COPIES.load(Ordering::Relaxed);
         let skipped = capture::SKIPPED.load(Ordering::Relaxed);
+        let evaluates = depth::EVALUATES.load(Ordering::Relaxed);
+        let depth_copies = depth::COPIES.load(Ordering::Relaxed);
+        let depth_submitted = depth::SUBMITTED_COUNT.load(Ordering::Relaxed);
         let s = &self.stats;
         if cfg.stats {
             let game = shm::game_state();
             log!(
-                "stats: headset {:.0} frames/s ({:.0} shown, {:.0} around the head); game {:.1} presents/s, {:.1} copied, {} skipped, {:.1} drawn here, {} waited for the card, {} without their head pose; mod {}; delay_frames={} image_scale={:.2} game fov asked {:.0}, set {:.0}; controllers {}; hands placed {:.0}/{:.0} per s",
+                "stats: headset {:.0} frames/s ({:.0} shown, {:.0} around the head); game {:.1} presents/s, {:.1} copied, {} skipped, {:.1} drawn here, {} waited for the card, {} without their head pose; mod {}; delay_frames={} image_scale={:.2} game fov asked {:.0}, set {:.0}; controllers {}; hands placed {:.0}/{:.0} per s; stereo {} (strength {:.1}): {:.1} pictures/s for each eye, {} flat for want of depth; depth: {:.1} upscalings/s, {:.1} copied, {:.1} submitted",
                 s.frames as f32 / secs,
                 s.rendered as f32 / secs,
                 s.vr_frames as f32 / secs,
@@ -1558,13 +1850,23 @@ impl<'a> Session<'a> {
                     "not seen yet"
                 },
                 s.hands[0] as f32 / secs,
-                s.hands[1] as f32 / secs
+                s.hands[1] as f32 / secs,
+                if cfg.stereo { "on" } else { "off" },
+                cfg.stereo_strength,
+                s.stereo_pictures as f32 / secs,
+                s.flat_for_no_depth,
+                (evaluates - s.evaluates) as f32 / secs,
+                (depth_copies - s.depth_copies) as f32 / secs,
+                (depth_submitted - s.depth_submitted) as f32 / secs
             );
         }
         self.stats = Stats {
             presents,
             copies,
             skipped,
+            evaluates,
+            depth_copies,
+            depth_submitted,
             ..Stats::default()
         };
         self.stats_at = now;
@@ -1602,6 +1904,7 @@ impl Drop for Session<'_> {
         // SAFETY: handles of this session, destroyed once, children first.
         unsafe {
             self.drop_chain();
+            self.drop_eyes();
             let api = &self.rt.api;
             for space in self
                 .hand_spaces

@@ -24,12 +24,12 @@ Key modules: `viper_vr/src/lib.rs` (entry, settings, keys table at the top), `he
 the head bone), `pose.rs` (arms after the animation, shots from the gun, aim dot), `strafe.rs` and
 `sidestep.rs` (walking sideways/backwards), `relay.rs` (detours that survive hot reload);
 `force.rs`, `probe.rs`, `watch.rs` are research experiments behind developer keys.
-Host: `hooks.rs`, `capture.rs`, `xr.rs`, `render.rs`, `xr_input.rs` + `padmap.rs` + `pad.rs`, `shm.rs`.
+Host: `hooks.rs`, `capture.rs`, `xr.rs`, `render.rs`, `xr_input.rs` + `padmap.rs` + `pad.rs`, `shm.rs`, `depth.rs` + `dump.rs` (stereo test).
 
 ## Build and test
 
 ```sh
-# Any OS (the mod's 76 unit tests are plain maths/parsing):
+# Any OS (the mod's unit tests are plain maths/parsing):
 cd viper_vr && cargo test --target <your host triple, e.g. x86_64-unknown-linux-gnu>
 # On Windows the DLL link flags (/NOENTRY...) break the test executable; a RUSTFLAGS of one space
 # replaces them for the test run (this is what CI does):

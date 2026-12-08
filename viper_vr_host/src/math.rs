@@ -98,6 +98,20 @@ pub(crate) fn fov_tangents(
     (th * scale, tv * scale)
 }
 
+/// How far sideways (as a part of the picture's width) one eye sees something at depth 1 (the
+/// near plane, `near` metres away) moved, in a picture whose half width is `th` (a tangent), with
+/// the eyes `ipd` metres apart. Something `z` metres away has the title's inverted depth
+/// `near / z`, and moves by that depth times this.
+///
+/// (One eye is `ipd / 2` to the side; at `z` that is `ipd / (2 z th)` of the half width, so
+/// `ipd / (4 z th)` of the width.)
+pub(crate) fn stereo_shift(ipd: f32, near: f32, th: f32) -> f32 {
+    if !(ipd > 0.0 && near > 0.0 && th > 0.0) {
+        return 0.0;
+    }
+    ipd / (4.0 * near * th)
+}
+
 /// `width` x `height` made to fit in `max_w` x `max_h`, keeping its shape.
 pub(crate) fn fit(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     if width == 0 || height == 0 || max_w == 0 || max_h == 0 || (width <= max_w && height <= max_h)
@@ -171,6 +185,15 @@ mod tests {
         assert!((tv - 1.0).abs() < 1e-5 && (th - 16.0 / 9.0).abs() < 1e-4);
         let (th, tv) = fov_tangents(90.0, 1920, 1080, true, 2.0);
         assert!((th - 2.0).abs() < 1e-5 && (tv - 2.0 * 9.0 / 16.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn stereo_shift_is_half_the_eyes_apart_over_the_width_seen() {
+        // 64 mm between the eyes, a picture 2 m wide at 1 m (th = 1): something 1 m away moves
+        // 32 mm of 2 m = 0.016 for one eye; with the near plane at 0.1 m its depth is 0.1.
+        let k = stereo_shift(0.064, 0.1, 1.0);
+        assert!((k * 0.1 - 0.016).abs() < 1e-6, "{k}");
+        assert_eq!(stereo_shift(0.0, 0.1, 1.0), 0.0);
     }
 
     #[test]

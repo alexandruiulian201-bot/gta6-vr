@@ -47,6 +47,28 @@ pub(crate) struct Config {
     pub dead_zone: f32,
     /// The game's rumble in the controllers, 0 (off) to 1.
     pub vibration: f32,
+    /// A picture for each eye, made from the game's picture and its depth (needs DLSS as the
+    /// upscaler: the depth is taken where DLSS is given it).
+    pub stereo: bool,
+    /// Multiplies how far apart the two pictures are drawn (1: as the eyes are; 0: flat).
+    pub stereo_strength: f32,
+    /// The game camera's near plane, metres (the mod's `near_clip`): what the depth is counted from.
+    pub stereo_near: f32,
+    /// The most anything moves sideways for one eye, as a part of the picture's width (nearer
+    /// things are shown as if at that distance).
+    pub stereo_max: f32,
+    /// Places along the row looked at for each point (more: finer, slower).
+    pub stereo_steps: u32,
+    /// The widest each eye's picture is made, pixels (0: as wide as the game's).
+    pub stereo_width: u32,
+    /// Show the depth instead of the picture (to check it).
+    pub stereo_show_depth: bool,
+    /// The black bar the game leaves at each side of its picture, as a part of the picture's
+    /// width (the depth covers only what lies between the two). Measured on a dump of GTA VI
+    /// 1.0.2.1 under larp 1.2.6: 49 of 3840 pixels.
+    pub stereo_bars: f32,
+    /// The hooks that find the depth are installed at the game's start (read then only).
+    pub stereo_hooks: bool,
 }
 
 impl Config {
@@ -66,6 +88,15 @@ impl Config {
         controllers: true,
         dead_zone: 0.12,
         vibration: 1.0,
+        stereo: false,
+        stereo_strength: 1.0,
+        stereo_near: 0.12,
+        stereo_max: 0.03,
+        stereo_steps: 48,
+        stereo_width: 2880,
+        stereo_show_depth: false,
+        stereo_bars: 49.0 / 3840.0,
+        stereo_hooks: true,
     };
 }
 
@@ -100,6 +131,7 @@ pub(crate) fn update(f: impl FnOnce(&mut Config)) -> Config {
     f(&mut c);
     c.delay_frames = c.delay_frames.min(MAX_DELAY);
     c.image_scale = c.image_scale.clamp(0.5, 2.0);
+    c.stereo_strength = c.stereo_strength.clamp(0.0, 3.0);
     DELAY.store(c.delay_frames, Ordering::Relaxed);
     *c
 }
@@ -186,6 +218,27 @@ pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
                 }
                 None => parse_f32(v, 0.0, 1.0).map(|x| c.vibration = x).is_some(),
             },
+            "stereo" | "estereo" | "3d" => parse_bool(v).map(|x| c.stereo = x).is_some(),
+            "stereo_strength" => parse_f32(v, 0.0, 3.0)
+                .map(|x| c.stereo_strength = x)
+                .is_some(),
+            "stereo_near" => parse_f32(v, 0.01, 2.0).map(|x| c.stereo_near = x).is_some(),
+            "stereo_max" => parse_f32(v, 0.002, 0.08)
+                .map(|x| c.stereo_max = x)
+                .is_some(),
+            "stereo_steps" => v
+                .parse::<u32>()
+                .ok()
+                .map(|x| c.stereo_steps = x.clamp(8, 160))
+                .is_some(),
+            "stereo_width" => v
+                .parse::<u32>()
+                .ok()
+                .map(|x| c.stereo_width = if x == 0 { 0 } else { x.clamp(640, 8192) })
+                .is_some(),
+            "stereo_show_depth" => parse_bool(v).map(|x| c.stereo_show_depth = x).is_some(),
+            "stereo_bars" => parse_f32(v, 0.0, 0.2).map(|x| c.stereo_bars = x).is_some(),
+            "stereo_hooks" => parse_bool(v).map(|x| c.stereo_hooks = x).is_some(),
             "runtime_json" => {
                 // A Windows path: taken whole (a `#` in it is not a comment).
                 runtime = line
@@ -227,7 +280,7 @@ pub(crate) fn load(first: bool) {
     }
     let c = update(|cur| *cur = c);
     crate::log!(
-        "settings ({}): enabled={} mode={:?} delay_frames={} fov_v_deg={} fov_margin={} image_scale={} fov_horizontal={} screen={}m at {}m predict_ms={} stats={} hotkeys={} controllers={} dead_zone={} vibration={} runtime_json={}",
+        "settings ({}): enabled={} mode={:?} delay_frames={} fov_v_deg={} fov_margin={} image_scale={} fov_horizontal={} screen={}m at {}m predict_ms={} stats={} hotkeys={} controllers={} dead_zone={} vibration={} stereo={} (strength {} near {} max {} steps {} width {} show_depth {} bars {} hooks {}) runtime_json={}",
         if stamp.is_some() { "viper_vr_host.toml" } else { "defaults, no viper_vr_host.toml" },
         c.enabled,
         c.mode,
@@ -244,6 +297,15 @@ pub(crate) fn load(first: bool) {
         c.controllers,
         c.dead_zone,
         c.vibration,
+        c.stereo,
+        c.stereo_strength,
+        c.stereo_near,
+        c.stereo_max,
+        c.stereo_steps,
+        c.stereo_width,
+        c.stereo_show_depth,
+        c.stereo_bars,
+        c.stereo_hooks,
         if runtime.is_empty() { "(the system's)" } else { runtime.as_str() }
     );
 }
@@ -267,6 +329,19 @@ mod tests {
         assert!(!c.controllers && bad.is_empty());
         assert!((c.dead_zone - 0.2).abs() < 1e-6 && (c.vibration - 0.5).abs() < 1e-6);
         assert_eq!(parse("vibration = off").0.vibration, 0.0);
+    }
+
+    #[test]
+    fn reads_the_stereo_settings() {
+        let (c, _, bad) = parse("estereo = si\nstereo_strength = 1,5\nstereo_near = 0.15\nstereo_max = 0.5\nstereo_steps = 4\nstereo_width = 0\nstereo_hooks = no\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.stereo && !c.stereo_hooks && c.stereo_width == 0 && c.stereo_steps == 8);
+        assert!(
+            (c.stereo_strength - 1.5).abs() < 1e-6
+                && (c.stereo_near - 0.15).abs() < 1e-6
+                && (c.stereo_max - 0.08).abs() < 1e-6
+        );
+        assert!(!Config::DEFAULT.stereo && Config::DEFAULT.stereo_hooks);
     }
 
     #[test]

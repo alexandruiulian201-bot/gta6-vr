@@ -24,8 +24,13 @@ const ALLOCATORS: usize = 4;
 
 const SHADER: &str = r#"
 Texture2D src : register(t0);
+Texture2D<float> dep : register(t1);
 SamplerState smp : register(s0);
-cbuffer C : register(b0) { uint src_linear; uint dst_srgb; };
+cbuffer C : register(b0) {
+    uint src_linear; uint dst_srgb; uint view; uint steps;
+    float eye; float k; float max_shift; float edge;
+    float2 depth_used; float inverted; float bars;
+};
 
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 
@@ -48,12 +53,84 @@ float3 to_srgb(float3 c) {
     return lerp(lo, hi, step(0.0031308, c));
 }
 
-float4 ps(V i) : SV_Target {
-    float3 c = saturate(src.SampleLevel(smp, i.uv, 0).rgb);
+float3 encode(float3 c) {
     // The target stores what is written as it is (dst_srgb = 0) or encodes it itself (1); the
     // source holds encoded values (src_linear = 0) or linear ones (1).
     if (src_linear != 0 && dst_srgb == 0) c = to_srgb(c);
     if (src_linear == 0 && dst_srgb != 0) c = to_linear(c);
+    return c;
+}
+
+float4 ps(V i) : SV_Target {
+    float3 c = saturate(src.SampleLevel(smp, i.uv, 0).rgb);
+    return float4(encode(c), 1.0);
+}
+
+// How far (in widths of the picture) what is seen at `uv` of the game's picture moves sideways
+// for one eye: nearer things move more. The depth is the title's own (1 at the near plane, 0 far
+// away, when inverted), so the move is the depth times a constant.
+//
+// The game leaves a black bar at each side of its picture (`bars`, in widths of the picture): the
+// depth is of what lies between them. The bars themselves are far away.
+float shift_at(float u, float v) {
+    float du = (u - bars) / (1.0 - 2.0 * bars);
+    if (du < 0.0 || du > 1.0) return 0.0;
+    int2 p = clamp(int2(float2(du, v) * depth_used), int2(0, 0), int2(depth_used) - 1);
+    float d = dep.Load(int3(p, 0));
+    if (inverted == 0) d = 1.0 - d;
+    return min(saturate(d) * k, max_shift);
+}
+
+// One eye's picture made from the game's (drawn from between the eyes) and its depth. For each
+// point of the eye's picture, a ray is walked from near to far along the row: at move `s` it is
+// over the game's picture at u + eye * s, and it has reached what is seen there once that thing's
+// own move is at least `s`.
+float4 ps_stereo(V i) : SV_Target {
+    float u = i.uv.x;
+    float v = i.uv.y;
+    float found = 0.0;
+    float sp = max_shift;
+    float dp = shift_at(u + eye * sp, v);
+    if (dp >= sp) {
+        found = sp; // nearer than the nearest this is made for: shown at that nearest
+    } else {
+        float st = max_shift / float(steps);
+        [loop] for (uint n = 1; n <= steps; n++) {
+            float s = max(max_shift - st * float(n), 0.0);
+            float dc = shift_at(u + eye * s, v);
+            if (dc >= s) {
+                if (dc - dp > edge) {
+                    // The ray went behind the rim of something nearer: this eye sees past it
+                    // what the game's picture does not have. The rim is looked for, and what is
+                    // beside it (farther) is shown, mirrored at the rim.
+                    float lo = s;
+                    float hi = sp;
+                    float dhi = dp;
+                    for (int j = 0; j < 5; j++) {
+                        float m = 0.5 * (lo + hi);
+                        float dm = shift_at(u + eye * m, v);
+                        if (dm - dhi > 0.5 * edge) { lo = m; } else { hi = m; dhi = dm; }
+                    }
+                    found = max(2.0 * hi - dhi, dhi);
+                } else {
+                    float fc = dc - s;
+                    float fp = dp - sp;
+                    found = s + (sp - s) * fc / max(fc - fp, 1e-7);
+                }
+                break;
+            }
+            sp = s;
+            dp = dc;
+        }
+    }
+    float3 c = saturate(src.SampleLevel(smp, float2(u + eye * found, v), 0).rgb);
+    c = encode(c);
+    if (view == 1) {
+        // The depth as the eye would use it: white near, black far.
+        float g = shift_at(u, v) / max(max_shift, 1e-6);
+        c = float3(g, g, g);
+        if (dst_srgb != 0) c = to_linear(c);
+    }
     return float4(c, 1.0);
 }
 "#;
@@ -79,12 +156,31 @@ struct Targets {
     pso: ID3D12PipelineState,
 }
 
+/// How one eye's picture is made from the game's picture and its depth.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stereo {
+    /// The move sideways (in widths of the picture) of something at depth 1, for one eye.
+    pub k: f32,
+    /// The largest move (nearer things are shown at this one's distance).
+    pub max_shift: f32,
+    /// Places along the row looked at.
+    pub steps: u32,
+    /// The title's depth is 1 at the near plane.
+    pub inverted: bool,
+    /// Show the depth instead of the picture (to check it).
+    pub show_depth: bool,
+    /// The black bar the game leaves at each side of its picture, in widths of the picture: the
+    /// depth covers what lies between the two.
+    pub bars: f32,
+}
+
 pub(crate) struct Renderer {
     device: ID3D12Device,
     queue: ID3D12CommandQueue,
     root: ID3D12RootSignature,
     vs: Vec<u8>,
     ps: Vec<u8>,
+    ps_stereo: Vec<u8>,
     srv_heap: ID3D12DescriptorHeap,
     srv_size: usize,
     allocators: Vec<ID3D12CommandAllocator>,
@@ -98,7 +194,10 @@ pub(crate) struct Renderer {
     event: HANDLE,
     /// Source textures of draws the card may not have finished.
     keep: Vec<(u64, ID3D12Resource)>,
+    /// The one picture for both eyes (and the flat screen).
     targets: Option<Targets>,
+    /// A picture for each eye (left, right).
+    eyes: Option<[Targets; 2]>,
 }
 
 type SerializeRootSignature = unsafe extern "system" fn(
@@ -116,12 +215,12 @@ fn blob_bytes(blob: &ID3DBlob) -> Vec<u8> {
     }
 }
 
-unsafe fn compile(entry: PCSTR, target: PCSTR) -> Result<Vec<u8>, String> {
+pub(crate) unsafe fn compile(source: &str, entry: PCSTR, target: PCSTR) -> Result<Vec<u8>, String> {
     let mut code: Option<ID3DBlob> = None;
     let mut errors: Option<ID3DBlob> = None;
     let r = D3DCompile(
-        SHADER.as_ptr().cast(),
-        SHADER.len(),
+        source.as_ptr().cast(),
+        source.len(),
         s!("viper_vr_host"),
         None,
         None,
@@ -147,7 +246,11 @@ unsafe fn compile(entry: PCSTR, target: PCSTR) -> Result<Vec<u8>, String> {
     }
 }
 
-unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, String> {
+/// Makes the root signature `desc` describes.
+pub(crate) unsafe fn serialize_root(
+    device: &ID3D12Device,
+    desc: &D3D12_ROOT_SIGNATURE_DESC,
+) -> Result<ID3D12RootSignature, String> {
     // Resolved by hand: Darner loads d3d12.dll late and its own way, and this DLL must not pull
     // it in at load time through an import of its own.
     let module =
@@ -156,10 +259,29 @@ unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, S
         return Err("d3d12.dll has no D3D12SerializeRootSignature".into());
     };
     let serialize: SerializeRootSignature = std::mem::transmute(f);
+    let mut blob: *mut c_void = std::ptr::null_mut();
+    let mut errors: *mut c_void = std::ptr::null_mut();
+    let hr = serialize(desc, D3D_ROOT_SIGNATURE_VERSION_1.0, &mut blob, &mut errors);
+    if !errors.is_null() {
+        drop(ID3DBlob::from_raw(errors));
+    }
+    if hr.is_err() || blob.is_null() {
+        return Err(format!("D3D12SerializeRootSignature: {hr:?}"));
+    }
+    let blob = ID3DBlob::from_raw(blob);
+    device
+        .CreateRootSignature(0, &blob_bytes(&blob))
+        .map_err(|e| format!("CreateRootSignature: {e}"))
+}
 
+/// 32-bit values of the shaders' constants.
+const CONSTANTS: usize = 12;
+
+unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, String> {
+    // The game's picture (t0) and its depth (t1).
     let range = D3D12_DESCRIPTOR_RANGE {
         RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-        NumDescriptors: 1,
+        NumDescriptors: 2,
         BaseShaderRegister: 0,
         RegisterSpace: 0,
         OffsetInDescriptorsFromTableStart: 0,
@@ -181,7 +303,7 @@ unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, S
                 Constants: D3D12_ROOT_CONSTANTS {
                     ShaderRegister: 0,
                     RegisterSpace: 0,
-                    Num32BitValues: 2,
+                    Num32BitValues: CONSTANTS as u32,
                 },
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
@@ -209,24 +331,48 @@ unsafe fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature, S
         pStaticSamplers: &sampler,
         Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
     };
-    let mut blob: *mut c_void = std::ptr::null_mut();
-    let mut errors: *mut c_void = std::ptr::null_mut();
-    let hr = serialize(
-        &desc,
-        D3D_ROOT_SIGNATURE_VERSION_1.0,
-        &mut blob,
-        &mut errors,
-    );
-    if !errors.is_null() {
-        drop(ID3DBlob::from_raw(errors));
+    serialize_root(device, &desc)
+}
+
+/// The shader constants of one eye's picture (`eye`: -1 left, +1 right).
+fn stereo_constants(
+    frame: &Frame,
+    target: DXGI_FORMAT,
+    stereo: &Stereo,
+    eye: f32,
+) -> [u32; CONSTANTS] {
+    let mut c = [0u32; CONSTANTS];
+    c[0] = u32::from(is_linear_source(frame.format));
+    c[1] = u32::from(is_srgb_target(target));
+    match &frame.depth {
+        Some(depth) if stereo.k > 0.0 && stereo.max_shift > 0.0 => {
+            let steps = stereo.steps.clamp(4, 256);
+            c[2] = u32::from(stereo.show_depth);
+            c[3] = steps;
+            c[4] = eye.to_bits();
+            c[5] = stereo.k.to_bits();
+            c[6] = stereo.max_shift.to_bits();
+            // Between two places looked at, a surface seen at a slant gets this much nearer at
+            // most; more is the rim of something in front.
+            c[7] = (2.0 * stereo.max_shift / steps as f32).to_bits();
+            c[8] = (depth.used.0 as f32).to_bits();
+            c[9] = (depth.used.1 as f32).to_bits();
+            c[10] = (if stereo.inverted { 1.0f32 } else { 0.0 }).to_bits();
+            c[11] = stereo.bars.clamp(0.0, 0.2).to_bits();
+        }
+        _ => {
+            // No depth: nothing moves (t1 is the picture itself, read as far away everywhere).
+            c[3] = 1;
+            c[4] = eye.to_bits();
+            c[5] = 0f32.to_bits();
+            c[6] = 0.001f32.to_bits();
+            c[7] = 1f32.to_bits();
+            c[8] = 1f32.to_bits();
+            c[9] = 1f32.to_bits();
+            c[10] = 1f32.to_bits();
+        }
     }
-    if hr.is_err() || blob.is_null() {
-        return Err(format!("D3D12SerializeRootSignature: {hr:?}"));
-    }
-    let blob = ID3DBlob::from_raw(blob);
-    device
-        .CreateRootSignature(0, &blob_bytes(&blob))
-        .map_err(|e| format!("CreateRootSignature: {e}"))
+    c
 }
 
 impl Renderer {
@@ -243,12 +389,13 @@ impl Renderer {
             })
             .map_err(e("CreateCommandQueue"))?;
         let root = root_signature(device)?;
-        let vs = compile(s!("vs"), s!("vs_5_0"))?;
-        let ps = compile(s!("ps"), s!("ps_5_0"))?;
+        let vs = compile(SHADER, s!("vs"), s!("vs_5_0"))?;
+        let ps = compile(SHADER, s!("ps"), s!("ps_5_0"))?;
+        let ps_stereo = compile(SHADER, s!("ps_stereo"), s!("ps_5_0"))?;
         let srv_heap: ID3D12DescriptorHeap = device
             .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                 Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors: ALLOCATORS as u32,
+                NumDescriptors: (ALLOCATORS * 2) as u32,
                 Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
                 NodeMask: 0,
             })
@@ -280,6 +427,7 @@ impl Renderer {
             root,
             vs,
             ps,
+            ps_stereo,
             srv_heap,
             srv_size,
             allocators,
@@ -291,6 +439,7 @@ impl Renderer {
             event,
             keep: Vec::new(),
             targets: None,
+            eyes: None,
         })
     }
 
@@ -302,15 +451,16 @@ impl Renderer {
         &self.read_fence
     }
 
-    /// The headset swapchain's images (`raw`: `ID3D12Resource` pointers the runtime owns).
-    pub(crate) unsafe fn set_targets(
-        &mut self,
+    /// Views and a pipeline for the images of one headset swapchain (`raw`: `ID3D12Resource`
+    /// pointers the runtime owns), drawn with the pixel shader `ps`.
+    unsafe fn make_targets(
+        &self,
         raw: &[*mut c_void],
         format: DXGI_FORMAT,
         width: u32,
         height: u32,
-    ) -> Result<(), String> {
-        self.clear_targets();
+        ps: &[u8],
+    ) -> Result<Targets, String> {
         let e = |what: &'static str| move |e: windows::core::Error| format!("{what}: {e}");
         let mut images = Vec::new();
         for p in raw {
@@ -362,8 +512,8 @@ impl Renderer {
                 BytecodeLength: self.vs.len(),
             },
             PS: D3D12_SHADER_BYTECODE {
-                pShaderBytecode: self.ps.as_ptr().cast(),
-                BytecodeLength: self.ps.len(),
+                pShaderBytecode: ps.as_ptr().cast(),
+                BytecodeLength: ps.len(),
             },
             SampleMask: u32::MAX,
             RasterizerState: D3D12_RASTERIZER_DESC {
@@ -388,7 +538,7 @@ impl Renderer {
             .CreateGraphicsPipelineState(&pso_desc)
             .map_err(e("CreateGraphicsPipelineState"))?;
 
-        self.targets = Some(Targets {
+        Ok(Targets {
             images,
             heap,
             rtv_size,
@@ -396,7 +546,34 @@ impl Renderer {
             width,
             height,
             pso,
-        });
+        })
+    }
+
+    /// The headset swapchain's images for the one picture both eyes share.
+    pub(crate) unsafe fn set_targets(
+        &mut self,
+        raw: &[*mut c_void],
+        format: DXGI_FORMAT,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        self.clear_targets();
+        self.targets = Some(self.make_targets(raw, format, width, height, &self.ps)?);
+        Ok(())
+    }
+
+    /// The images of the two swapchains (left, right) of the stereo picture.
+    pub(crate) unsafe fn set_eye_targets(
+        &mut self,
+        raw: [&[*mut c_void]; 2],
+        format: DXGI_FORMAT,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        self.clear_eye_targets();
+        let left = self.make_targets(raw[0], format, width, height, &self.ps_stereo)?;
+        let right = self.make_targets(raw[1], format, width, height, &self.ps_stereo)?;
+        self.eyes = Some([left, right]);
         Ok(())
     }
 
@@ -405,6 +582,13 @@ impl Renderer {
         if self.targets.is_some() {
             self.wait_idle(500);
             self.targets = None;
+        }
+    }
+
+    pub(crate) fn clear_eye_targets(&mut self) {
+        if self.eyes.is_some() {
+            self.wait_idle(500);
+            self.eyes = None;
         }
     }
 
@@ -417,7 +601,8 @@ impl Renderer {
     pub(crate) fn ready(&mut self) -> bool {
         let done = self.completed();
         self.keep.retain(|(value, _)| *value > done);
-        self.targets.is_some() && self.allocator_busy[self.next_allocator] <= done
+        (self.targets.is_some() || self.eyes.is_some())
+            && self.allocator_busy[self.next_allocator] <= done
     }
 
     /// Draws `frame` into image `index` of the targets, after the present side's copy into it
@@ -432,6 +617,31 @@ impl Renderer {
         value: u64,
     ) -> Result<(), String> {
         let recorded = self.record(index, frame);
+        self.submit(recorded, frame, copy_fence, value)
+    }
+
+    /// Draws `frame` as a picture for each eye into the images `indices` (left, right) of the eye
+    /// targets, each eye seeing nearer things moved sideways by `stereo` and the frame's depth
+    /// (without depth: the same picture for both). Fences as in `draw`.
+    pub(crate) unsafe fn draw_stereo(
+        &mut self,
+        indices: [usize; 2],
+        frame: &Frame,
+        stereo: &Stereo,
+        copy_fence: &ID3D12Fence,
+        value: u64,
+    ) -> Result<(), String> {
+        let recorded = self.record_stereo(indices, frame, stereo);
+        self.submit(recorded, frame, copy_fence, value)
+    }
+
+    unsafe fn submit(
+        &mut self,
+        recorded: windows::core::Result<()>,
+        frame: &Frame,
+        copy_fence: &ID3D12Fence,
+        value: u64,
+    ) -> Result<(), String> {
         let mut result = recorded.map_err(|e| format!("recording the draw: {e}"));
         if result.is_ok() {
             match self.list.cast::<ID3D12CommandList>() {
@@ -443,6 +653,9 @@ impl Renderer {
                         self.allocator_busy[self.next_allocator] = value;
                         self.next_allocator = (self.next_allocator + 1) % ALLOCATORS;
                         self.keep.push((value, frame.tex.clone()));
+                        if let Some(depth) = &frame.depth {
+                            self.keep.push((value, depth.tex.clone()));
+                        }
                     }
                 }
                 Err(e) => result = Err(format!("the command list: {e}")),
@@ -455,25 +668,21 @@ impl Renderer {
         result
     }
 
-    unsafe fn record(&mut self, index: usize, frame: &Frame) -> windows::core::Result<()> {
-        let Some(t) = self.targets.as_ref() else {
-            return Err(windows::core::Error::empty());
-        };
-        if index >= t.images.len() {
-            return Err(windows::core::Error::empty());
-        }
+    /// Resets the list on the next allocator and puts the frame's picture (t0) and its depth
+    /// (t1; without one, the picture again) into that allocator's two descriptors.
+    unsafe fn begin(&self, pso: &ID3D12PipelineState, frame: &Frame) -> windows::core::Result<()> {
         let a = self.next_allocator;
         let allocator = &self.allocators[a];
         allocator.Reset()?;
-        self.list.Reset(allocator, &t.pso)?;
+        self.list.Reset(allocator, pso)?;
         let list = &self.list;
 
         let mut srv_cpu = self.srv_heap.GetCPUDescriptorHandleForHeapStart();
-        srv_cpu.ptr += a * self.srv_size;
+        srv_cpu.ptr += a * 2 * self.srv_size;
         let mut srv_gpu = self.srv_heap.GetGPUDescriptorHandleForHeapStart();
-        srv_gpu.ptr += (a * self.srv_size) as u64;
-        let srv = D3D12_SHADER_RESOURCE_VIEW_DESC {
-            Format: frame.format,
+        srv_gpu.ptr += (a * 2 * self.srv_size) as u64;
+        let view = |format: DXGI_FORMAT| D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: format,
             ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
             Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
             Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
@@ -486,19 +695,35 @@ impl Renderer {
             },
         };
         self.device
-            .CreateShaderResourceView(&frame.tex, Some(&srv), srv_cpu);
-
-        let rtv = D3D12_CPU_DESCRIPTOR_HANDLE {
-            ptr: t.heap.GetCPUDescriptorHandleForHeapStart().ptr + index * t.rtv_size,
+            .CreateShaderResourceView(&frame.tex, Some(&view(frame.format)), srv_cpu);
+        let second = D3D12_CPU_DESCRIPTOR_HANDLE {
+            ptr: srv_cpu.ptr + self.srv_size,
         };
-        let constants: [u32; 2] = [
-            u32::from(is_linear_source(frame.format)),
-            u32::from(is_srgb_target(t.format)),
-        ];
+        match &frame.depth {
+            Some(depth) => self.device.CreateShaderResourceView(
+                &depth.tex,
+                Some(&view(DXGI_FORMAT_R32_FLOAT)),
+                second,
+            ),
+            None => {
+                self.device
+                    .CreateShaderResourceView(&frame.tex, Some(&view(frame.format)), second)
+            }
+        }
         list.SetGraphicsRootSignature(&self.root);
         list.SetDescriptorHeaps(&[Some(self.srv_heap.clone())]);
         list.SetGraphicsRootDescriptorTable(0, srv_gpu);
-        list.SetGraphicsRoot32BitConstants(1, 2, constants.as_ptr().cast(), 0);
+        list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        Ok(())
+    }
+
+    /// One triangle over the whole of image `index` of `t`, with `constants`.
+    unsafe fn fill(&self, t: &Targets, index: usize, constants: &[u32; CONSTANTS]) {
+        let list = &self.list;
+        let rtv = D3D12_CPU_DESCRIPTOR_HANDLE {
+            ptr: t.heap.GetCPUDescriptorHandleForHeapStart().ptr + index * t.rtv_size,
+        };
+        list.SetGraphicsRoot32BitConstants(1, CONSTANTS as u32, constants.as_ptr().cast(), 0);
         list.RSSetViewports(&[D3D12_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
@@ -515,9 +740,44 @@ impl Renderer {
         }]);
         // The image is handed over as a render target and goes back as one (XR_KHR_D3D12_enable).
         list.OMSetRenderTargets(1, Some(&rtv), false, None);
-        list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         list.DrawInstanced(3, 1, 0, 0);
-        list.Close()
+    }
+
+    unsafe fn record(&mut self, index: usize, frame: &Frame) -> windows::core::Result<()> {
+        let Some(t) = self.targets.as_ref() else {
+            return Err(windows::core::Error::empty());
+        };
+        if index >= t.images.len() {
+            return Err(windows::core::Error::empty());
+        }
+        self.begin(&t.pso, frame)?;
+        let mut constants = [0u32; CONSTANTS];
+        constants[0] = u32::from(is_linear_source(frame.format));
+        constants[1] = u32::from(is_srgb_target(t.format));
+        self.fill(t, index, &constants);
+        self.list.Close()
+    }
+
+    unsafe fn record_stereo(
+        &mut self,
+        indices: [usize; 2],
+        frame: &Frame,
+        stereo: &Stereo,
+    ) -> windows::core::Result<()> {
+        let Some(eyes) = self.eyes.as_ref() else {
+            return Err(windows::core::Error::empty());
+        };
+        if indices[0] >= eyes[0].images.len() || indices[1] >= eyes[1].images.len() {
+            return Err(windows::core::Error::empty());
+        }
+        self.begin(&eyes[0].pso, frame)?;
+        for (i, t) in eyes.iter().enumerate() {
+            self.list.SetPipelineState(&t.pso);
+            let constants =
+                stereo_constants(frame, t.format, stereo, if i == 0 { -1.0 } else { 1.0 });
+            self.fill(t, indices[i], &constants);
+        }
+        self.list.Close()
     }
 
     /// Waits (at most `ms`) until the card has finished every draw sent. Returns whether it has.
@@ -553,10 +813,538 @@ impl Drop for Renderer {
             if let Some(t) = self.targets.take() {
                 std::mem::forget(t);
             }
+            if let Some(t) = self.eyes.take() {
+                std::mem::forget(t);
+            }
         }
         // SAFETY: the event is ours and no longer waited on.
         unsafe {
             let _ = CloseHandle(self.event);
+        }
+    }
+}
+
+/// Checks of the stereo picture on this PC's card, without the game or a headset.
+///
+/// `cargo test --release stereo_offline -- --ignored --nocapture` draws both eyes' pictures from
+/// a dump of the game (`dump.rs`; folder in `VR_DUMP`) or, without one, from a made-up scene, and
+/// writes them as BMP files into the folder in `VR_OUT`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::depth::Depth;
+    use std::path::{Path, PathBuf};
+    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+
+    unsafe fn run(
+        device: &ID3D12Device,
+        queue: &ID3D12CommandQueue,
+        f: impl FnOnce(&ID3D12GraphicsCommandList),
+    ) {
+        let allocator: ID3D12CommandAllocator = device
+            .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+            .unwrap();
+        let list: ID3D12GraphicsCommandList = device
+            .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
+            .unwrap();
+        f(&list);
+        list.Close().unwrap();
+        queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
+        let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+        queue.Signal(&fence, 1).unwrap();
+        let event = CreateEventW(None, false, false, None).unwrap();
+        fence.SetEventOnCompletion(1, event).unwrap();
+        assert_eq!(
+            WaitForSingleObject(event, 20_000),
+            WAIT_OBJECT_0,
+            "the card did not finish"
+        );
+        let _ = CloseHandle(event);
+    }
+
+    fn tex_desc(
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+        flags: D3D12_RESOURCE_FLAGS,
+    ) -> D3D12_RESOURCE_DESC {
+        D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Alignment: 0,
+            Width: u64::from(width),
+            Height: height,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
+            Flags: flags,
+        }
+    }
+
+    unsafe fn committed(
+        device: &ID3D12Device,
+        kind: D3D12_HEAP_TYPE,
+        desc: &D3D12_RESOURCE_DESC,
+        state: D3D12_RESOURCE_STATES,
+    ) -> ID3D12Resource {
+        let heap = D3D12_HEAP_PROPERTIES {
+            Type: kind,
+            ..Default::default()
+        };
+        let mut res: Option<ID3D12Resource> = None;
+        device
+            .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, desc, state, None, &mut res)
+            .unwrap();
+        res.unwrap()
+    }
+
+    fn buffer_desc(bytes: u64) -> D3D12_RESOURCE_DESC {
+        D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+            Alignment: 0,
+            Width: bytes,
+            Height: 1,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: DXGI_FORMAT_UNKNOWN,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            Flags: D3D12_RESOURCE_FLAG_NONE,
+        }
+    }
+
+    unsafe fn location(
+        res: &ID3D12Resource,
+        fp: Option<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
+    ) -> D3D12_TEXTURE_COPY_LOCATION {
+        match fp {
+            Some(fp) => D3D12_TEXTURE_COPY_LOCATION {
+                pResource: ManuallyDrop::new(std::mem::transmute_copy(res)),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: fp,
+                },
+            },
+            None => D3D12_TEXTURE_COPY_LOCATION {
+                pResource: ManuallyDrop::new(std::mem::transmute_copy(res)),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    SubresourceIndex: 0,
+                },
+            },
+        }
+    }
+
+    /// A texture holding `data` (rows of `width` pixels of 4 bytes), readable by a pixel shader.
+    unsafe fn upload(
+        device: &ID3D12Device,
+        queue: &ID3D12CommandQueue,
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+        data: &[u8],
+    ) -> ID3D12Resource {
+        assert_eq!(data.len(), width as usize * height as usize * 4);
+        let desc = tex_desc(width, height, format, D3D12_RESOURCE_FLAG_NONE);
+        let tex = committed(
+            device,
+            D3D12_HEAP_TYPE_DEFAULT,
+            &desc,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
+        let mut fp = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+        let mut total = 0u64;
+        device.GetCopyableFootprints(&desc, 0, 1, 0, Some(&mut fp), None, None, Some(&mut total));
+        let staging = committed(
+            device,
+            D3D12_HEAP_TYPE_UPLOAD,
+            &buffer_desc(total),
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+        );
+        let mut at: *mut c_void = std::ptr::null_mut();
+        staging.Map(0, None, Some(&mut at)).unwrap();
+        for y in 0..height as usize {
+            let row = &data[y * width as usize * 4..(y + 1) * width as usize * 4];
+            std::ptr::copy_nonoverlapping(
+                row.as_ptr(),
+                (at as *mut u8).add(fp.Offset as usize + y * fp.Footprint.RowPitch as usize),
+                row.len(),
+            );
+        }
+        staging.Unmap(0, None);
+        run(device, queue, |list| {
+            list.CopyTextureRegion(
+                &location(&tex, None),
+                0,
+                0,
+                0,
+                &location(&staging, Some(fp)),
+                None,
+            );
+            list.ResourceBarrier(&[crate::capture::transition(
+                &tex,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            )]);
+        });
+        tex
+    }
+
+    /// The pixels of a render target (rows of 4 bytes a pixel).
+    unsafe fn download(
+        device: &ID3D12Device,
+        queue: &ID3D12CommandQueue,
+        tex: &ID3D12Resource,
+    ) -> Vec<u8> {
+        let desc = tex.GetDesc();
+        let mut fp = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+        let mut total = 0u64;
+        device.GetCopyableFootprints(&desc, 0, 1, 0, Some(&mut fp), None, None, Some(&mut total));
+        let staging = committed(
+            device,
+            D3D12_HEAP_TYPE_READBACK,
+            &buffer_desc(total),
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
+        run(device, queue, |list| {
+            list.ResourceBarrier(&[crate::capture::transition(
+                tex,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            )]);
+            list.CopyTextureRegion(
+                &location(&staging, Some(fp)),
+                0,
+                0,
+                0,
+                &location(tex, None),
+                None,
+            );
+            list.ResourceBarrier(&[crate::capture::transition(
+                tex,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+            )]);
+        });
+        let mut at: *mut c_void = std::ptr::null_mut();
+        staging.Map(0, None, Some(&mut at)).unwrap();
+        let width = desc.Width as usize * 4;
+        let mut out = Vec::with_capacity(width * desc.Height as usize);
+        for y in 0..desc.Height as usize {
+            out.extend_from_slice(std::slice::from_raw_parts(
+                (at as *const u8).add(fp.Offset as usize + y * fp.Footprint.RowPitch as usize),
+                width,
+            ));
+        }
+        staging.Unmap(0, None);
+        out
+    }
+
+    /// A 24-bit BMP of RGBA rows.
+    fn write_bmp(path: &Path, width: u32, height: u32, rgba: &[u8]) {
+        let row = (width as usize * 3).div_ceil(4) * 4;
+        let mut out = Vec::with_capacity(54 + row * height as usize);
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&((54 + row * height as usize) as u32).to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&54u32.to_le_bytes());
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&(width as i32).to_le_bytes());
+        out.extend_from_slice(&(-(height as i32)).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&24u16.to_le_bytes());
+        out.extend_from_slice(&[0; 24]);
+        for y in 0..height as usize {
+            let mut n = 0;
+            for x in 0..width as usize {
+                let p = &rgba[(y * width as usize + x) * 4..];
+                out.extend_from_slice(&[p[2], p[1], p[0]]);
+                n += 3;
+            }
+            out.resize(out.len() + row - n, 0);
+        }
+        std::fs::write(path, out).unwrap();
+    }
+
+    /// A made-up scene: a far wall with a grid, a box 2 m away, a thin pole 1 m away and a box
+    /// 0.4 m away at the bottom. Returns the picture (RGBA), the depth (near / z) and their sizes.
+    fn scene(near: f32) -> (Vec<u8>, (u32, u32), Vec<f32>, (u32, u32), (u32, u32)) {
+        let (w, h) = (1920u32, 1080u32);
+        let (dw, dh, used_h) = (960u32, 544u32, 540u32);
+        let mut color = vec![0u8; (w * h * 4) as usize];
+        let mut depth = vec![0f32; (dw * dh) as usize];
+        // What is at a point of the picture (u, v in 0..1): colour and distance in metres.
+        let at = |u: f32, v: f32| -> ([u8; 3], f32) {
+            if (0.47..0.4762).contains(&u) && v > 0.1 {
+                return ([250, 240, 60], 1.0); // the pole
+            }
+            if (0.55..0.85).contains(&u) && v > 0.72 {
+                let stripe = ((u * 60.0) as i32 + (v * 34.0) as i32) % 2 == 0;
+                return (if stripe { [230, 70, 60] } else { [120, 30, 30] }, 0.4);
+            }
+            if (0.2..0.4).contains(&u) && (0.3..0.7).contains(&v) {
+                let stripe = ((u * 80.0) as i32) % 2 == 0;
+                return (
+                    if stripe {
+                        [60, 110, 230]
+                    } else {
+                        [30, 50, 120]
+                    },
+                    2.0,
+                );
+            }
+            let line = ((u * 1920.0) as i32 % 64 < 2) || ((v * 1080.0) as i32 % 64 < 2);
+            let shade = (60.0 + 120.0 * u) as u8;
+            (
+                if line {
+                    [245, 245, 245]
+                } else {
+                    [shade, (200.0 - 100.0 * v) as u8, 90]
+                },
+                20.0,
+            )
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (c, _) = at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                let i = ((y * w + x) * 4) as usize;
+                color[i..i + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+        for y in 0..used_h {
+            for x in 0..dw {
+                let (_, z) = at(
+                    (x as f32 + 0.5) / dw as f32,
+                    (y as f32 + 0.5) / used_h as f32,
+                );
+                depth[(y * dw + x) as usize] = near / z;
+            }
+        }
+        (color, (w, h), depth, (dw, dh), (dw, used_h))
+    }
+
+    fn info_value(text: &str, key: &str) -> Option<f32> {
+        text.lines().find_map(|l| {
+            l.split_once('=')
+                .filter(|(k, _)| k.trim() == key)
+                .and_then(|(_, v)| v.trim().parse().ok())
+        })
+    }
+
+    #[test]
+    #[ignore]
+    fn stereo_offline() {
+        let out = PathBuf::from(std::env::var("VR_OUT").unwrap_or_else(|_| ".".into()));
+        std::fs::create_dir_all(&out).unwrap();
+        let near: f32 = std::env::var("VR_NEAR")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.12);
+        let strength: f32 = std::env::var("VR_STRENGTH")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0);
+        let steps: u32 = std::env::var("VR_STEPS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(48);
+        let max_shift: f32 = std::env::var("VR_MAX")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.03);
+        let eye_width: u32 = std::env::var("VR_WIDTH")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1920);
+        let mut fov_deg = 104.0f32;
+        let bars: Option<f32> = std::env::var("VR_BARS").ok().and_then(|v| v.parse().ok());
+
+        // The game's picture and depth: a dump when there is one, else the made-up scene.
+        let dump = std::env::var("VR_DUMP")
+            .ok()
+            .map(PathBuf::from)
+            .filter(|d| d.join("estereo_info.txt").is_file());
+        let (color, (w, h), format, depth, (dw, dh), used) = match &dump {
+            Some(dir) => {
+                let info = std::fs::read_to_string(dir.join("estereo_info.txt")).unwrap();
+                let get = |k: &str| info_value(&info, k).unwrap() as u32;
+                let name = |k: &str| {
+                    info.lines()
+                        .find_map(|l| {
+                            l.split_once('=')
+                                .filter(|(a, _)| a.trim() == k)
+                                .map(|(_, v)| v.trim().to_string())
+                        })
+                        .unwrap()
+                };
+                let (w, h, dw, dh) = (
+                    get("color_width"),
+                    get("color_height"),
+                    get("depth_width"),
+                    get("depth_height"),
+                );
+                let color = std::fs::read(dir.join(name("color"))).unwrap();
+                let bytes = std::fs::read(dir.join(name("depth"))).unwrap();
+                let depth: Vec<f32> = bytes
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                if let Some(f) = info_value(&info, "fov_deg").filter(|f| *f >= 30.0) {
+                    fov_deg = f;
+                }
+                (
+                    color,
+                    (w, h),
+                    DXGI_FORMAT(get("color_format") as i32),
+                    depth,
+                    (dw, dh),
+                    (get("depth_used_width"), get("depth_used_height")),
+                )
+            }
+            None => {
+                let (color, size, depth, dsize, used) = scene(near);
+                (color, size, DXGI_FORMAT_R8G8B8A8_UNORM, depth, dsize, used)
+            }
+        };
+        let (eye_w, eye_h) = (
+            eye_width,
+            (u64::from(h) * u64::from(eye_width) / u64::from(w)) as u32,
+        );
+        let (th, _) = crate::math::fov_tangents(fov_deg, w, h, false, 1.0);
+        let stereo = Stereo {
+            k: crate::math::stereo_shift(0.064 * strength, near, th),
+            max_shift,
+            steps,
+            inverted: true,
+            show_depth: false,
+            // The made-up scene has no bars; the game's picture has the ones the host takes.
+            bars: bars.unwrap_or(if dump.is_some() {
+                crate::config::Config::DEFAULT.stereo_bars
+            } else {
+                0.0
+            }),
+        };
+        println!("picture {w}x{h} format {}, depth {dw}x{dh} (used {used:?}), fov {fov_deg}, eyes {eye_w}x{eye_h}, {stereo:?}", format.0);
+        let (lo, hi) = depth
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), d| (lo.min(*d), hi.max(*d)));
+        println!("depth values from {lo} to {hi}");
+
+        // SAFETY: Direct3D 12 calls on objects made here.
+        unsafe {
+            LoadLibraryW(w!("d3d12.dll")).unwrap();
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
+            let device = device.unwrap();
+            let mut renderer = Renderer::new(&device).unwrap();
+            let queue = renderer.queue().clone();
+
+            let color_tex = upload(&device, &queue, w, h, format, &color);
+            let depth_bytes: Vec<u8> = depth.iter().flat_map(|d| d.to_le_bytes()).collect();
+            let depth_tex = upload(&device, &queue, dw, dh, DXGI_FORMAT_R32_FLOAT, &depth_bytes);
+            let target = |w: u32, h: u32| {
+                committed(
+                    &device,
+                    D3D12_HEAP_TYPE_DEFAULT,
+                    &tex_desc(
+                        w,
+                        h,
+                        DXGI_FORMAT_R8G8B8A8_UNORM,
+                        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                    ),
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                )
+            };
+            let (left, right, both) = (
+                target(eye_w, eye_h),
+                target(eye_w, eye_h),
+                target(eye_w, eye_h),
+            );
+            renderer
+                .set_eye_targets(
+                    [&[left.as_raw()], &[right.as_raw()]],
+                    DXGI_FORMAT_R8G8B8A8_UNORM,
+                    eye_w,
+                    eye_h,
+                )
+                .unwrap();
+            renderer
+                .set_targets(&[both.as_raw()], DXGI_FORMAT_R8G8B8A8_UNORM, eye_w, eye_h)
+                .unwrap();
+
+            let copy_fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            let mut frame = Frame {
+                tex: color_tex,
+                slot: 0,
+                fence_value: 0,
+                serial: 1,
+                width: w,
+                height: h,
+                format,
+                head_driven: true,
+                pose_seq: 0,
+                fov_deg,
+                depth: Some(Depth {
+                    tex: depth_tex,
+                    serial: 1,
+                    size: (dw, dh),
+                    used,
+                    made: std::time::Instant::now(),
+                }),
+            };
+            let mut value = 0u64;
+            let mut shot = |renderer: &mut Renderer, frame: &Frame, how: &Stereo, name: &str| {
+                assert!(renderer.ready());
+                value += 1;
+                let started = std::time::Instant::now();
+                renderer
+                    .draw_stereo([0, 0], frame, how, &copy_fence, value)
+                    .unwrap();
+                assert!(renderer.wait_idle(20_000));
+                println!(
+                    "{name}: both eyes drawn in {:.2} ms",
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+                for (eye, tex) in [("izq", &left), ("der", &right)] {
+                    write_bmp(
+                        &out.join(format!("{name}_{eye}.bmp")),
+                        eye_w,
+                        eye_h,
+                        &download(&device, &queue, tex),
+                    );
+                }
+            };
+            shot(&mut renderer, &frame, &stereo, "estereo");
+            // Timed again now that the pipelines are warm.
+            shot(&mut renderer, &frame, &stereo, "estereo");
+            shot(
+                &mut renderer,
+                &frame,
+                &Stereo {
+                    show_depth: true,
+                    ..stereo
+                },
+                "profundidad",
+            );
+            frame.depth = None;
+            shot(&mut renderer, &frame, &stereo, "sin_profundidad");
+            assert!(renderer.ready());
+            renderer.draw(0, &frame, &copy_fence, value + 1).unwrap();
+            assert!(renderer.wait_idle(20_000));
+            write_bmp(
+                &out.join("mono.bmp"),
+                eye_w,
+                eye_h,
+                &download(&device, &queue, &both),
+            );
         }
     }
 }

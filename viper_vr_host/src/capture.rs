@@ -15,6 +15,8 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, IDXGISwapChain3};
 
+use crate::depth::{self, Depth};
+use crate::dump;
 use crate::log;
 use crate::shm;
 
@@ -45,6 +47,8 @@ pub(crate) struct Frame {
     pub pose_seq: u32,
     /// The game camera's field of view then, as the mod set it (degrees; 0: unknown).
     pub fov_deg: f32,
+    /// The depth the title drew this picture with, when it was copied (`depth.rs`).
+    pub depth: Option<Depth>,
 }
 
 /// What the present side and the headset thread share.
@@ -112,6 +116,9 @@ struct Capture {
     last_calls: u32,
     last_calls_change: Option<Instant>,
     logged_first: bool,
+    /// The depth copy the last presents went with, and for how many presents it has not changed.
+    depth_serial: u64,
+    depth_age: u32,
 }
 
 static CAPTURE: Mutex<Option<Capture>> = Mutex::new(None);
@@ -174,12 +181,14 @@ pub(crate) fn swap_chain_made(chain: IDXGISwapChain1, queue: ID3D12CommandQueue)
         last_calls: 0,
         last_calls_change: None,
         logged_first: false,
+        depth_serial: 0,
+        depth_age: 0,
     });
     drop(cap);
     crate::xr::start();
 }
 
-fn transition(
+pub(crate) fn transition(
     resource: &ID3D12Resource,
     before: D3D12_RESOURCE_STATES,
     after: D3D12_RESOURCE_STATES,
@@ -324,10 +333,30 @@ pub(crate) unsafe fn on_present(chain: *mut std::ffi::c_void) {
         sample
     };
 
-    if !WANT_FRAMES.load(Ordering::Relaxed) || cap.failed {
+    dump::poll(cap.presents);
+    if !(WANT_FRAMES.load(Ordering::Relaxed) || dump::armed()) || cap.failed {
         return;
     }
-    if let Err(e) = copy_frame(cap, chain, then) {
+    // The depth of this picture: the newest copy whose list the card was given before now. One
+    // that has not changed for a few presents is of an older picture (no upscaling now).
+    let depth = if depth::wanted() {
+        depth::submitted()
+    } else {
+        None
+    };
+    let depth = match depth {
+        Some(d) => {
+            if d.serial != cap.depth_serial {
+                cap.depth_serial = d.serial;
+                cap.depth_age = 0;
+            } else {
+                cap.depth_age = cap.depth_age.saturating_add(1);
+            }
+            (cap.depth_age <= 2 && d.made.elapsed() < depth::FRESH).then_some(d)
+        }
+        None => None,
+    };
+    if let Err(e) = copy_frame(cap, chain, then, depth) {
         cap.failed = true;
         log!("copies: stopped for this swap chain after an error: {e}");
     }
@@ -337,6 +366,7 @@ unsafe fn copy_frame(
     cap: &mut Capture,
     chain: *mut std::ffi::c_void,
     then: Sample,
+    depth: Option<Depth>,
 ) -> windows::core::Result<()> {
     if cap.gpu.is_none() {
         let gpu = Gpu::new(&cap.queue)?;
@@ -416,6 +446,19 @@ unsafe fn copy_frame(
         ),
     ]);
     gpu.list.CopyResource(tex, &back);
+    // A dump asked for (`dump.rs`): this picture and its depth are also read back, to files.
+    let dumping = if dump::armed() {
+        dump::record(
+            &gpu.device,
+            &gpu.list,
+            &back,
+            &desc,
+            depth.as_ref(),
+            then.fov_deg,
+        )
+    } else {
+        None
+    };
     gpu.list.ResourceBarrier(&[
         transition(
             &back,
@@ -435,6 +478,9 @@ unsafe fn copy_frame(
     cap.queue.Signal(&gpu.fence, gpu.next_fence)?;
     gpu.allocator_fence[a] = gpu.next_fence;
     gpu.next_allocator = (a + 1) % ALLOCATORS;
+    if let Some(d) = dumping {
+        dump::finish(d, gpu.fence.clone(), gpu.next_fence);
+    }
 
     let frame = Frame {
         tex: tex.clone(),
@@ -447,6 +493,7 @@ unsafe fn copy_frame(
         head_driven: then.driven,
         pose_seq: then.seq,
         fov_deg: then.fov_deg,
+        depth,
     };
     // Published even if the headset thread holds the lock for a moment: the copy is already on
     // the queue, and that thread holds the lock for a few assignments only.

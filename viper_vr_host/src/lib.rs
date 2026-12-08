@@ -23,6 +23,8 @@
 
 mod capture;
 mod config;
+mod depth;
+mod dump;
 mod hooks;
 mod logger;
 mod manifest;

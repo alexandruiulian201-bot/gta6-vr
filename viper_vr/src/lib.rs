@@ -911,6 +911,10 @@ struct Config {
     /// The bones that keep their place on a part of the game's arm while it moves, without
     /// hanging from the arm (`arm_follow`; 0.9.9), turn with the arms.
     arm_follow: bool,
+    /// For the sleeve's diagnosis (0.9.21): how far the arms posed here are from the game's own
+    /// goes to the log four times a second while they are posed (`arm_gap`, off; also
+    /// Ctrl+Shift+NumPor).
+    arm_gap: bool,
     /// What the detour of the game's models on the animation frame does for the player
     /// (`arm_model`; 0.9.10): `feed` (the arm goes into the frame before the model reads it),
     /// `skip` (the model is not run), `leave` (only counted out), `off` (`None`: no detour).
@@ -1024,6 +1028,7 @@ impl Config {
         body_follow: true,
         twin_follow: true,
         arm_follow: true,
+        arm_gap: false,
         arm_model: None,
         hand_aim: true,
         hand_move: false,
@@ -1085,6 +1090,7 @@ impl Config {
             body_follow: bool_setting(m, "body_follow", true),
             twin_follow: bool_setting(m, "twin_follow", true),
             arm_follow: bool_setting(m, "arm_follow", true),
+            arm_gap: bool_setting(m, "arm_gap", false),
             arm_model: match m
                 .setting("arm_model")
                 .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
@@ -1329,6 +1335,8 @@ impl<T> Locked<T> {
 static LIVE: AtomicBool = AtomicBool::new(false);
 /// When the arms test's counts go to the log (us; 0: not waiting): a few seconds after it starts.
 static ARM_REPORT_US: AtomicU64 = AtomicU64::new(0);
+/// When the arms' gap next goes to the log (us; see `arm_gap`).
+static GAP_REPORT_US: AtomicU64 = AtomicU64::new(0);
 /// Hook calls skipped because the home thread held [`FRAME`] (for the report).
 static SKIPPED: AtomicU32 = AtomicU32::new(0);
 /// The per-call update's state.
@@ -2837,6 +2845,19 @@ fn on_hook_call() {
     if let Some(line) = pose::shot_line() {
         viper::log!("{line}");
     }
+    // The sleeve's diagnosis: the arms' gap to the game's own, four times a second.
+    if pose::gap_on() {
+        let at = GAP_REPORT_US.load(Ordering::Relaxed);
+        if now_us >= at
+            && GAP_REPORT_US
+                .compare_exchange(at, now_us + 250_000, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+        {
+            if let Some(note) = pose::gap_note(now_us) {
+                viper::log!("vr gap: {note}");
+            }
+        }
+    }
     if pose::mode() == pose::SIM {
         // SAFETY: inside the hook; the local player's ped right now.
         if let Some(line) = unsafe { pose::prepare(viper_rt::engine::local_ped()) } {
@@ -2877,7 +2898,7 @@ fn register(m: &mut Mod) {
     // The settings in effect (viper.toml's `[mod]` wins over viper_vr.toml; a value that doesn't
     // read is the default), so a test log says what was tested.
     viper::log!(
-        "vr: settings fov={} fov_from_headset={} mouse_pitch={} invert_roll={} foot={}/{} veh={}/{} near_clip={} veh_near_clip={} every_call={} diag={} hide_body={} hide_on_fall={} follow_head={} eye={}/{} veh_eye={}/{} head_smooth={} turn_body={} turn={}/{} head_move={} run_forward={} lead_frames={} auto_lead={} head_root={} arms={} arms_in_vehicle={} arms_on_fall={} strafe={} sidestep={} sidestep_armed={} hand_turn={} hand={}/{} hand_tune={}/{}/{} shoulder_follow={} clothes_follow={} arm_frame={} body_follow={} twin_follow={} arm_follow={} arm_model={} hand_aim={} hand_move={} aim_record={} aim_dot={} dot={}/{}",
+        "vr: settings fov={} fov_from_headset={} mouse_pitch={} invert_roll={} foot={}/{} veh={}/{} near_clip={} veh_near_clip={} every_call={} diag={} hide_body={} hide_on_fall={} follow_head={} eye={}/{} veh_eye={}/{} head_smooth={} turn_body={} turn={}/{} head_move={} run_forward={} lead_frames={} auto_lead={} head_root={} arms={} arms_in_vehicle={} arms_on_fall={} strafe={} sidestep={} sidestep_armed={} hand_turn={} hand={}/{} hand_tune={}/{}/{} shoulder_follow={} clothes_follow={} arm_frame={} body_follow={} twin_follow={} arm_follow={} arm_model={} hand_aim={} hand_move={} aim_record={} aim_dot={} dot={}/{} arm_gap={}",
         config.fov,
         config.fov_from_headset,
         config.mouse_pitch,
@@ -2938,7 +2959,8 @@ fn register(m: &mut Mod) {
             Some(h) => alloc::format!("{h:#x}"),
         },
         config.aim_dot_scale,
-        config.aim_dot_far
+        config.aim_dot_far,
+        config.arm_gap
     );
     DOT_ON.store(config.aim_dot.is_some(), Ordering::Relaxed);
     DOT_SCALE.store(config.aim_dot_scale.to_bits(), Ordering::Relaxed);
@@ -2949,6 +2971,7 @@ fn register(m: &mut Mod) {
     pose::set_body_follow(config.body_follow);
     pose::set_twin_follow(config.twin_follow);
     pose::set_arm_follow(config.arm_follow);
+    pose::set_gap(config.arm_gap);
     pose::set_model_mode(
         config.arm_model.unwrap_or(pose::MODEL_LEAVE),
         config.arm_model.is_some(),
@@ -3339,6 +3362,21 @@ fn register(m: &mut Mod) {
             "VR: el disparo sale del arma de la mano (solo si apunta donde el juego)"
         })
     });
+    // The sleeve's diagnosis on/off: the gap between the arms posed here and the game's own.
+    m.action(
+        "arm_gap",
+        Chord::new(Key::NumpadMultiply).shift().ctrl(),
+        |g| {
+            let on = !pose::gap_on();
+            pose::set_gap(on);
+            viper::log!("vr gap: {} from now", if on { "on" } else { "off" });
+            g.notify(if on {
+                "VR: medida de la manga ON"
+            } else {
+                "VR: medida de la manga OFF"
+            })
+        },
+    );
     m.action(
         "sidestep_test",
         Chord::new(Key::NumpadMultiply).shift(),

@@ -553,6 +553,16 @@ static NO_AXES: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static SHOULDER: AtomicU32 = AtomicU32::new(0x3F80_0000);
 /// The clothes' bones that hang from the arms turn with them (1) or not (0).
 static CLOTHES: AtomicU32 = AtomicU32::new(1);
+/// The gap between the arm posed here and the game's own (0.9.21, for the sleeve: the clothes
+/// that stay behind seem to be placed by the arm the game animated). Measured at each pose call
+/// while it is on (`arm_gap`): per arm the wrist's and the elbow's way (mm) and the upper arm's
+/// turn (tenths of a degree), now and the largest since the last line of the log; the time of
+/// the last measure (us) and how many there were.
+static GAP_ON: AtomicU32 = AtomicU32::new(0);
+static GAP_NOW: [[AtomicU32; 3]; 2] = [const { [const { AtomicU32::new(0) }; 3] }; 2];
+static GAP_MAX: [[AtomicU32; 3]; 2] = [const { [const { AtomicU32::new(0) }; 3] }; 2];
+static GAP_US: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static GAP_CALLS: AtomicU32 = AtomicU32::new(0);
 /// The bones that ride on an arm without hanging from it turn with it (1) or not (0).
 static RIDERS: AtomicU32 = AtomicU32::new(1);
 /// When the detour last wrote to the skeleton (us; 0 never), and what the skeleton's bones were
@@ -2409,6 +2419,9 @@ unsafe fn pose_arms(skel: usize, frame: usize, map: usize) {
                 continue;
             }
         };
+        if GAP_ON.load(Ordering::Relaxed) != 0 {
+            gap_seen(k, now, arm_gap(s, e, w, bend.elbow, goal));
+        }
         if let Some(sn) = seen.as_mut() {
             sn.arm[k] = [s.x, s.y, s.z, e.x, e.y, e.z, w.x, w.y, w.z];
             sn.goal[k] = [goal.x, goal.y, goal.z];
@@ -4134,6 +4147,74 @@ pub fn reset_model_counts() {
     }
 }
 
+/// How far an arm posed here is from the game's own: the wrist's way and the elbow's way (m),
+/// and the upper arm's turn (degrees). `s`, `e`, `w`: the game's shoulder, elbow and wrist;
+/// `elbow`, `wrist`: where the elbow and the wrist go.
+pub fn arm_gap(s: Vec3, e: Vec3, w: Vec3, elbow: Vec3, wrist: Vec3) -> [f32; 3] {
+    let (a, b) = (e - s, elbow - s);
+    let (la, lb) = (a.length(), b.length());
+    let turn = if la > 1e-4 && lb > 1e-4 {
+        libm::acosf((a.dot(b) / (la * lb)).clamp(-1.0, 1.0)).to_degrees()
+    } else {
+        0.0
+    };
+    [(wrist - w).length(), (elbow - e).length(), turn]
+}
+
+fn gap_seen(k: usize, now: u64, gap: [f32; 3]) {
+    for (i, v) in gap.iter().enumerate() {
+        let n = if v.is_finite() {
+            (v * if i == 2 { 10.0 } else { 1000.0 }) as u32
+        } else {
+            0
+        };
+        GAP_NOW[k][i].store(n, Ordering::Relaxed);
+        GAP_MAX[k][i].fetch_max(n, Ordering::Relaxed);
+    }
+    GAP_US[k].store(now, Ordering::Relaxed);
+    GAP_CALLS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The arms' gap is measured (`arm_gap`), or not.
+pub fn set_gap(on: bool) {
+    GAP_ON.store(u32::from(on), Ordering::Relaxed);
+}
+
+pub fn gap_on() -> bool {
+    GAP_ON.load(Ordering::Relaxed) != 0
+}
+
+/// For the log, while the gap is measured: both arms' gap now and the largest since the last
+/// call of this (then forgotten). `None` while no arm was posed in the last half second.
+pub fn gap_note(now_us: u64) -> Option<String> {
+    if !gap_on()
+        || !GAP_US
+            .iter()
+            .any(|t| now_us.saturating_sub(t.load(Ordering::Relaxed)) < 500_000)
+    {
+        return None;
+    }
+    let mut s = format!("{} pose calls;", GAP_CALLS.swap(0, Ordering::Relaxed));
+    for (k, name) in ["L", "R"].iter().enumerate() {
+        let max = [0, 1, 2].map(|i| GAP_MAX[k][i].swap(0, Ordering::Relaxed));
+        if now_us.saturating_sub(GAP_US[k].load(Ordering::Relaxed)) >= 500_000 {
+            s.push_str(&format!(" {name} not posed;"));
+            continue;
+        }
+        let now = [0, 1, 2].map(|i| GAP_NOW[k][i].load(Ordering::Relaxed));
+        s.push_str(&format!(
+            " {name} wrist {:.2} m (max {:.2}), elbow {:.2} m (max {:.2}), upper arm turned {:.0} deg (max {:.0});",
+            now[0] as f32 / 1000.0,
+            max[0] as f32 / 1000.0,
+            now[1] as f32 / 1000.0,
+            max[1] as f32 / 1000.0,
+            now[2] as f32 / 10.0,
+            max[2] as f32 / 10.0
+        ));
+    }
+    Some(s)
+}
+
 /// The bones that follow the game's arms without hanging from them ([`follow_look`]) turn with
 /// the arms, or are only told in the log.
 pub fn set_arm_follow(on: bool) {
@@ -4386,6 +4467,28 @@ mod tests {
         let e1 = s + rotate(b.upper, e - s);
         let w1 = s + rotate(b.upper, w - s);
         (e1, b.elbow + rotate(b.fore, w1 - b.elbow))
+    }
+
+    #[test]
+    fn the_gap_of_an_arm_against_the_games() {
+        let (s, e, w) = (
+            Vec3::new(0.0, 0.0, 1.4),
+            Vec3::new(0.0, 0.0, 1.1),
+            Vec3::new(0.0, 0.0, 0.8),
+        );
+        // Left as the game has it: no gap.
+        assert_eq!(arm_gap(s, e, w, e, w), [0.0, 0.0, 0.0]);
+        // The arm raised straight ahead: the upper arm turned a quarter turn.
+        let g = arm_gap(s, e, w, Vec3::new(0.0, 0.3, 1.4), Vec3::new(0.0, 0.6, 1.4));
+        assert!(
+            (g[0] - libm::sqrtf(0.72)).abs() < 1e-4
+                && (g[1] - libm::sqrtf(0.18)).abs() < 1e-4
+                && (g[2] - 90.0).abs() < 1e-3,
+            "{g:?}"
+        );
+        // Only the forearm bent: the elbow stays, the wrist moves.
+        let g = arm_gap(s, e, w, e, Vec3::new(0.0, 0.3, 1.1));
+        assert!(g[0] > 0.4 && g[1] == 0.0 && g[2] == 0.0, "{g:?}");
     }
 
     #[test]

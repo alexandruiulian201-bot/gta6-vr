@@ -37,8 +37,46 @@ predict_ms = 0
 # Una linea de contadores en mods\viper_vr_host.log cada 10 segundos.
 stats = true
 
-# Teclas Ctrl+Alt+RePag/AvPag, Izquierda/Derecha, Inicio, Fin (Fin cambia de modo).
+# Teclas Ctrl+Alt+RePag/AvPag, Izquierda/Derecha, Inicio, Fin (Fin cambia de modo),
+# Insert (3D si/no) y flechas Arriba/Abajo (relieve del 3D).
 hotkeys = true
+
+# --- Imagen en 3D (estereo) -- PRUEBA ----------------------------------------------------
+# true = cada ojo ve su propia imagen, hecha a partir de la imagen del juego y de su
+# profundidad (lo cerca o lejos que esta cada cosa). El juego NO se dibuja dos veces.
+# Solo funciona con DLSS como escalador (menu F10 de larp) y con la imagen alrededor de la
+# cabeza (no en la pantalla plana de los menus). false = como antes: la misma imagen en los dos ojos.
+# En el juego: Ctrl+Alt+Insert lo pone y lo quita al momento (para comparar).
+stereo = true
+
+# Cuanto relieve: 1 = el real segun la separacion de tus ojos. Menos = mas plano; mas = exagerado.
+# En el juego: Ctrl+Alt+Flecha arriba sube, Ctrl+Alt+Flecha abajo baja (de 0.1 en 0.1).
+stereo_strength = 1.0
+
+# Plano cercano de la camara del juego, en metros. Tiene que ser el mismo numero que
+# near_clip en hotreload\viper_vr.toml (0.12 si no lo has cambiado).
+stereo_near = 0.12
+
+# Lo maximo que se desplaza una cosa cercana, como parte del ancho de la imagen. Lo que este
+# mas cerca que eso (tus manos, el arma) se ve como si estuviera a esa distancia.
+stereo_max = 0.03
+
+# Finura de la busqueda (8 a 160). Mas = bordes mas limpios pero mas trabajo para la grafica.
+stereo_steps = 48
+
+# Ancho maximo de la imagen de cada ojo, en pixeles (0 = el del juego). Menos = mas rapido.
+stereo_width = 2880
+
+# true = ensena la profundidad en blanco y negro (blanco cerca) en vez de la imagen. Para comprobar.
+stereo_show_depth = false
+
+# Franja negra que el juego deja a cada lado de su imagen, como parte del ancho (49 de 3840
+# pixeles en GTA VI 1.0.2.1 con larp 1.2.6). La profundidad solo cubre lo que hay entre las dos.
+stereo_bars = 0.01276
+
+# false = no engancha nada para buscar la profundidad (por si diera problemas al arrancar).
+# Este ajuste se lee solo al arrancar el juego.
+stereo_hooks = true
 
 # Solo si hay que forzar un runtime de OpenXR distinto del activo en Windows:
 # runtime_json = "C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json"
