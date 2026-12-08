@@ -9,8 +9,9 @@
 | [windows](https://crates.io/crates/windows) | MIT OR Apache-2.0 | `viper_vr_host` |
 | [openxr-sys](https://crates.io/crates/openxr-sys) | MIT OR Apache-2.0 | `viper_vr_host` |
 
-The host DLL runs inside [Darner](https://git.gtahub.st/TrustNo1/Darner) (Xbox Series emulator) (GPL-3.0-or-later) but
-does not link to it or include any of its code.
+The host DLL runs inside the Xbox Series emulators [Darner](https://git.gtahub.st/TrustNo1/Darner)
+(GPL-3.0-or-later) or [larp](https://github.com/larpcity/larp) (GPL-3.0), but does not link to them
+or include any of their code.
 
 ## Projects we learned from (no code copied so far)
 

@@ -27,6 +27,8 @@ mod hooks;
 mod logger;
 mod manifest;
 mod math;
+mod pad;
+mod padmap;
 mod render;
 mod shm;
 mod xr;

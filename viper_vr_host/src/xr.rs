@@ -33,8 +33,9 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 use crate::capture::{self, Frame, SHARED, SLOTS};
 use crate::config::{self, Config, Mode};
 use crate::math::{self, Pose};
+use crate::padmap::{Mapper, Touch};
 use crate::render::Renderer;
-use crate::{log, manifest, shm, DISABLED};
+use crate::{log, manifest, pad, shm, DISABLED};
 
 /// Head poses remembered by their sequence number (about 5 s at 90 a second).
 const HISTORY: usize = 512;
@@ -117,7 +118,25 @@ api! {
     wait_frame: WaitFrame = "xrWaitFrame",
     begin_frame: BeginFrame = "xrBeginFrame",
     end_frame: EndFrame = "xrEndFrame",
+    string_to_path: StringToPath = "xrStringToPath",
+    path_to_string: PathToString = "xrPathToString",
+    create_action_set: CreateActionSet = "xrCreateActionSet",
+    destroy_action_set: DestroyActionSet = "xrDestroyActionSet",
+    create_action: CreateAction = "xrCreateAction",
+    create_action_space: CreateActionSpace = "xrCreateActionSpace",
+    suggest_interaction_profile_bindings: SuggestInteractionProfileBindings = "xrSuggestInteractionProfileBindings",
+    attach_session_action_sets: AttachSessionActionSets = "xrAttachSessionActionSets",
+    get_current_interaction_profile: GetCurrentInteractionProfile = "xrGetCurrentInteractionProfile",
+    sync_actions: SyncActions = "xrSyncActions",
+    get_action_state_boolean: GetActionStateBoolean = "xrGetActionStateBoolean",
+    get_action_state_float: GetActionStateFloat = "xrGetActionStateFloat",
+    get_action_state_vector2f: GetActionStateVector2f = "xrGetActionStateVector2f",
+    apply_haptic_feedback: ApplyHapticFeedback = "xrApplyHapticFeedback",
+    stop_haptic_feedback: StopHapticFeedback = "xrStopHapticFeedback",
 }
+
+#[path = "xr_input.rs"]
+mod input;
 
 /// An error result becomes an `Err` naming the call.
 fn check(what: &str, r: xr::Result) -> Result<xr::Result, String> {
@@ -178,6 +197,8 @@ struct Runtime {
     api: Api,
     manifest: PathBuf,
     name: String,
+    /// The Touch controllers' actions (none: switched off, or the runtime refused them).
+    input: Option<input::Input>,
 }
 
 impl Runtime {
@@ -284,10 +305,22 @@ impl Runtime {
         } else {
             "?".into()
         };
+        let input = if config::get().controllers && pad::hooked() {
+            match input::Input::new(&api) {
+                Ok(i) => Some(i),
+                Err(e) => {
+                    log!("headset: the Quest controllers cannot be read: {e}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         Ok(Runtime {
             api,
             manifest: manifest_path.to_path_buf(),
             name,
+            input,
         })
     }
 
@@ -310,6 +343,9 @@ impl Drop for Runtime {
     fn drop(&mut self) {
         // SAFETY: the instance is ours and every session on it is gone (they borrow `self`).
         unsafe {
+            if let Some(input) = self.input.take() {
+                input.destroy(&self.api);
+            }
             (self.api.destroy_instance)(self.api.instance);
         }
     }
@@ -439,6 +475,8 @@ struct Stats {
     presents: u64,
     copies: u64,
     skipped: u64,
+    /// Headset frames in which each hand (left, right) was placed.
+    hands: [u32; 2],
 }
 
 struct Session<'a> {
@@ -461,6 +499,7 @@ struct Session<'a> {
     /// The vertical field of view asked of the game (degrees).
     game_fov_deg: f32,
     pose_published: bool,
+    last_head_seq: u32,
     frame_no: u32,
     /// Showing the picture around the head (else the flat screen), and for how many pictures in
     /// a row the mod has said otherwise.
@@ -468,6 +507,16 @@ struct Session<'a> {
     streak: u32,
     anchor: Option<Pose>,
     keys: Keys,
+    /// The controllers: read in this session, their pad so far, seen once, rumble sent.
+    controllers: bool,
+    mapper: Mapper,
+    controllers_seen: bool,
+    buzz: [input::Buzz; 2],
+    /// The spaces that follow the two controllers (left, right), and whether the hands were
+    /// published (to say once when they go).
+    hand_spaces: Option<[xr::Space; 2]>,
+    hands_published: bool,
+    hands_seen: bool,
     stats: Stats,
     stats_at: Instant,
     checked_at: Instant,
@@ -598,11 +647,19 @@ impl<'a> Session<'a> {
             head: None,
             game_fov_deg: 0.0,
             pose_published: false,
+            last_head_seq: 0,
             frame_no: 0,
             vr: false,
             streak: 0,
             anchor: None,
             keys: Keys::new(),
+            controllers: false,
+            mapper: Mapper::default(),
+            controllers_seen: false,
+            buzz: input::Buzz::new(),
+            hand_spaces: None,
+            hands_published: false,
+            hands_seen: false,
             stats: Stats::default(),
             stats_at: now,
             checked_at: now,
@@ -624,6 +681,18 @@ impl<'a> Session<'a> {
         check("xrEnumerateSwapchainFormats", (api.enumerate_swapchain_formats)(handle, count, &mut count, formats.as_mut_ptr()))?;
         formats.truncate(count as usize);
         session.formats = formats;
+        if let Some(input) = &rt.input {
+            match input.attach(api, handle) {
+                Ok(()) => {
+                    session.controllers = true;
+                    match input.spaces(api, handle) {
+                        Ok(spaces) => session.hand_spaces = Some(spaces),
+                        Err(e) => log!("headset: where the controllers are cannot be read in this session (the arms will not follow them): {e}"),
+                    }
+                }
+                Err(e) => log!("headset: the Quest controllers cannot be read in this session: {e}"),
+            }
+        }
 
         // The present side waits for this session's reads from now on.
         {
@@ -657,6 +726,16 @@ impl<'a> Session<'a> {
             if event.ty == xr::StructureType::EVENT_DATA_INSTANCE_LOSS_PENDING {
                 log!("headset: the runtime is going away");
                 return Some(End::Leave(Duration::from_secs(5)));
+            }
+            if event.ty == xr::StructureType::EVENT_DATA_INTERACTION_PROFILE_CHANGED {
+                if let (true, Some(input)) = (self.controllers, &self.rt.input) {
+                    let profile = input.profile(api, self.handle);
+                    log!(
+                        "headset: controllers: {}",
+                        if profile.is_empty() { "none in use".to_string() } else { profile }
+                    );
+                }
+                continue;
             }
             if event.ty != xr::StructureType::EVENT_DATA_SESSION_STATE_CHANGED {
                 continue;
@@ -704,6 +783,10 @@ impl<'a> Session<'a> {
         if self.pose_published {
             self.pose_published = false;
             shm::unpublish_pose();
+        }
+        if self.hands_published {
+            self.hands_published = false;
+            shm::unpublish_hands();
         }
     }
 
@@ -829,6 +912,7 @@ impl<'a> Session<'a> {
             frame: self.frame_no,
         });
         self.pose_published = true;
+        self.last_head_seq = seq;
         if seq != 0 && head.is_some() {
             self.history[(seq as usize >> 1) % HISTORY] = (seq, pose);
         }
@@ -875,6 +959,59 @@ impl<'a> Session<'a> {
                 }
             }
         }
+    }
+
+    /// The controllers become the game's pad, and the game's rumble goes to them. Returns what
+    /// they say now (`None`: the runtime gives them to no one).
+    unsafe fn read_controllers(&mut self, cfg: &Config) -> Result<Option<Touch>, String> {
+        let Some(input) = self.rt.input.as_ref().filter(|_| self.controllers) else { return Ok(None) };
+        let api = &self.rt.api;
+        let touch = input.read(api, self.handle)?;
+        if touch.is_some() && !self.controllers_seen {
+            self.controllers_seen = true;
+            log!("headset: the Quest controllers are in use: they now act as the game's pad 1");
+        }
+        if !self.controllers_seen {
+            return Ok(touch);
+        }
+        // Once seen, the pad stays plugged in (still, while the controllers say nothing) until
+        // the session ends: a pad that comes and goes would pause the game.
+        let now_ms = self.started.elapsed().as_millis() as u64;
+        let mapped = touch.map(|t| self.mapper.map(&t, now_ms, cfg.dead_zone));
+        pad::set(Some(mapped.unwrap_or_default()));
+        let (low, high) = pad::rumble();
+        let strength = if touch.is_some() { [low * cfg.vibration, high * cfg.vibration] } else { [0.0; 2] };
+        input.vibrate(api, self.handle, strength, &mut self.buzz);
+        Ok(touch)
+    }
+
+    /// Publishes where the two controllers are at `time` (the head's time), for the mod's arms.
+    unsafe fn publish_hands(&mut self, touch: Option<Touch>, time: xr::Time) {
+        let (Some(input), Some(spaces)) = (self.rt.input.as_ref(), self.hand_spaces.as_ref()) else { return };
+        let mut hands = match touch {
+            Some(_) => input.locate(&self.rt.api, spaces, self.local, time),
+            None => [shm::Hand::default(); 2],
+        };
+        if let Some(t) = touch {
+            (hands[0].trigger, hands[0].grip) = (t.left_trigger, t.left_grip);
+            (hands[1].trigger, hands[1].grip) = (t.right_trigger, t.right_grip);
+        }
+        let any = hands.iter().any(|h| h.flags != 0);
+        if any && !self.hands_seen {
+            self.hands_seen = true;
+            log!(
+                "headset: the controllers are placed (left at {:.2?}, right at {:.2?}; head at {:.2?}): published for the mod's arms",
+                hands[0].pos,
+                hands[1].pos,
+                self.head.map_or([0.0; 3], |h| h.p)
+            );
+        }
+        if any || self.hands_published {
+            shm::publish_hands(&hands, self.started.elapsed().as_micros() as u64, self.last_head_seq, self.frame_no);
+            self.hands_published = any;
+        }
+        self.stats.hands[0] += u32::from(hands[0].flags & shm::HAND_POSITION != 0);
+        self.stats.hands[1] += u32::from(hands[1].flags & shm::HAND_POSITION != 0);
     }
 
     unsafe fn drop_chain(&mut self) {
@@ -1043,6 +1180,8 @@ impl<'a> Session<'a> {
         self.publish(&cfg, head, placed, eyes);
         self.hotkeys(&cfg);
         let cfg = config::get();
+        let touch = self.read_controllers(&cfg)?;
+        self.publish_hands(touch, ahead);
 
         capture::WANT_FRAMES.store(render, Ordering::Relaxed);
         if render {
@@ -1150,7 +1289,7 @@ impl<'a> Session<'a> {
         if cfg.stats {
             let game = shm::game_state();
             log!(
-                "stats: headset {:.0} frames/s ({:.0} shown, {:.0} around the head); game {:.1} presents/s, {:.1} copied, {} skipped, {:.1} drawn here, {} waited for the card, {} without their head pose; mod {}; delay_frames={} image_scale={:.2} game fov asked {:.0}, set {:.0}",
+                "stats: headset {:.0} frames/s ({:.0} shown, {:.0} around the head); game {:.1} presents/s, {:.1} copied, {} skipped, {:.1} drawn here, {} waited for the card, {} without their head pose; mod {}; delay_frames={} image_scale={:.2} game fov asked {:.0}, set {:.0}; controllers {}; hands placed {:.0}/{:.0} per s",
                 s.frames as f32 / secs,
                 s.rendered as f32 / secs,
                 s.vr_frames as f32 / secs,
@@ -1167,7 +1306,16 @@ impl<'a> Session<'a> {
                 cfg.delay_frames,
                 cfg.image_scale,
                 self.game_fov_deg,
-                self.shown.map_or(0.0, |s| s.fov_deg)
+                self.shown.map_or(0.0, |s| s.fov_deg),
+                if !self.controllers {
+                    "off"
+                } else if self.controllers_seen {
+                    "in use as pad 1"
+                } else {
+                    "not seen yet"
+                },
+                s.hands[0] as f32 / secs,
+                s.hands[1] as f32 / secs
             );
         }
         self.stats = Stats {
@@ -1204,11 +1352,15 @@ impl<'a> Session<'a> {
 impl Drop for Session<'_> {
     fn drop(&mut self) {
         self.idle();
+        if self.controllers_seen {
+            pad::set(None);
+            log!("headset: the Quest controllers no longer act as the pad");
+        }
         // SAFETY: handles of this session, destroyed once, children first.
         unsafe {
             self.drop_chain();
             let api = &self.rt.api;
-            for space in [self.view, self.local] {
+            for space in self.hand_spaces.take().into_iter().flatten().chain([self.view, self.local]) {
                 if space.into_raw() != 0 {
                     (api.destroy_space)(space);
                 }

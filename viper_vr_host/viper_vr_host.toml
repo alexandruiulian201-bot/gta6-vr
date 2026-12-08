@@ -42,3 +42,25 @@ hotkeys = true
 
 # Solo si hay que forzar un runtime de OpenXR distinto del activo en Windows:
 # runtime_json = "C:\Program Files\Virtual Desktop Streamer\OpenXR\virtualdesktop-openxr.json"
+
+# --- Mandos de las Quest como mando del juego -------------------------------------------
+# true = los mandos de las gafas hacen de mando de Xbox (el mando 1). Si tienes un mando de
+# Xbox enchufado, funcionan los dos a la vez. Este ajuste se lee al arrancar el juego.
+# En el menu F1 de Darner, CONTROLES no puede estar en "solo teclado".
+#
+#   Palancas izquierda / derecha   = palancas del mando
+#   Gatillos                       = LT / RT
+#   Agarres (botones laterales)    = LB / RB
+#   A B (mano derecha), X Y (izq.) = A B X Y
+#   Pulsar la palanca izquierda    = L3
+#   Pulsar y soltar enseguida la palanca derecha = R3
+#   Boton de menu (mano izquierda) = Start
+#   Palanca derecha pulsada + mover la izquierda = cruceta (arriba, abajo, izq., der.)
+#   Palanca derecha pulsada + boton de menu      = View (Back)
+controllers = true
+
+# Zona muerta de las palancas (0 a 0.5). Sube si el personaje camina solo.
+dead_zone = 0.12
+
+# Vibracion del juego en los mandos: 0 = nada, 1 = entera (vale tambien true o false).
+vibration = 1.0

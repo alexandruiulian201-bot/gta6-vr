@@ -1,11 +1,14 @@
-//! The two shared memory blocks between this DLL and the game-side mod (`viper_vr.dll`), both
+//! The shared memory blocks between this DLL and the game-side mod (`viper_vr.dll`), both
 //! made here (see PROTOCOLO_POSE.md):
 //!
 //! - `Local\ViperVrPose` ("VRP1", 128 bytes): the head pose, written here, read by the mod;
 //! - `Local\ViperVrGame` ("VRG1", 64 bytes): what the mod did with it, written by the mod on every
 //!   hook call that turns its camera, read here at every `Present`.
 //!
-//! Both use a sequence lock: the writer makes `seq` odd, writes, makes it even.
+//! - `Local\ViperVrHands` ("VRH1", 128 bytes): where the two controllers are, written here every
+//!   headset frame, read by the mod (0.7.1 or later) to put the player's hands there.
+//!
+//! All use a sequence lock: the writer makes `seq` odd, writes, makes it even.
 
 use std::sync::atomic::{fence, AtomicUsize, Ordering};
 
@@ -18,15 +21,26 @@ pub(crate) const POSE_SIZE: usize = 128;
 pub(crate) const GAME_MAGIC: u32 = 0x3147_5256; // "VRG1"
 pub(crate) const GAME_SIZE: usize = 64;
 
+pub(crate) const HANDS_MAGIC: u32 = 0x3148_5256; // "VRH1"
+pub(crate) const HANDS_SIZE: usize = 128;
+/// VRH1 flags of one hand (the right hand's are shifted left by 8).
+pub(crate) const HAND_ORIENTATION: u32 = 1;
+pub(crate) const HAND_POSITION: u32 = 1 << 1;
+/// The controller is seen right now (else the runtime is guessing where it is).
+pub(crate) const HAND_TRACKED: u32 = 1 << 2;
+
 pub(crate) const FLAG_ORIENTATION: u32 = 1;
 pub(crate) const FLAG_POSITION: u32 = 1 << 1;
 pub(crate) const FLAG_FOV: u32 = 1 << 3;
 
 /// VRG1 flags: the mod's camera is on screen and was turned with a headset pose on this call.
 pub(crate) const GAME_HEAD_DRIVEN: u32 = 1;
+/// The mod asks for the aim (the pad's left trigger): on foot, the stick to a side or back.
+pub(crate) const GAME_STRAFE: u32 = 1 << 1;
 
 static POSE: AtomicUsize = AtomicUsize::new(0);
 static GAME: AtomicUsize = AtomicUsize::new(0);
+static HANDS: AtomicUsize = AtomicUsize::new(0);
 
 unsafe fn map(name: windows::core::PCWSTR, size: usize) -> usize {
     let Ok(h) = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, size as u32, name) else {
@@ -57,6 +71,15 @@ pub(crate) fn create() -> bool {
                 wr32(g, 4, 1);
                 wr32(g, 0, GAME_MAGIC);
                 GAME.store(g, Ordering::Release);
+            }
+        }
+        // The hands' block is an extra: the head works without it.
+        if HANDS.load(Ordering::Acquire) == 0 {
+            let h = map(w!("Local\\ViperVrHands"), HANDS_SIZE);
+            if h != 0 {
+                wr32(h, 4, 1);
+                wr32(h, 0, HANDS_MAGIC);
+                HANDS.store(h, Ordering::Release);
             }
         }
     }
@@ -125,6 +148,72 @@ pub(crate) fn unpublish_pose() {
         return;
     }
     // SAFETY: as in `publish_pose`.
+    unsafe {
+        let seq = rd32(p, 8).wrapping_add(1) | 1;
+        wr32(p, 8, seq);
+        fence(Ordering::SeqCst);
+        wr32(p, 12, 0);
+        fence(Ordering::SeqCst);
+        wr32(p, 8, seq.wrapping_add(1));
+    }
+}
+
+/// One controller, in the same space as the head (OpenXR LOCAL).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Hand {
+    /// `HAND_*` bits.
+    pub flags: u32,
+    /// The grip pose: orientation (x, y, z, w) and position (metres).
+    pub orient: [f32; 4],
+    pub pos: [f32; 3],
+    /// The index trigger and the grip, 0 to 1.
+    pub trigger: f32,
+    pub grip: f32,
+}
+
+/// Publishes both hands (left, right) for the mod (one writer: the XR thread). `head_seq`: the
+/// sequence number of the head pose published in the same headset frame.
+pub(crate) fn publish_hands(hands: &[Hand; 2], time_us: u64, head_seq: u32, frame: u32) {
+    let p = HANDS.load(Ordering::Acquire);
+    if p == 0 {
+        return;
+    }
+    // SAFETY: our own mapping of HANDS_SIZE bytes; offsets as in PROTOCOLO_POSE.md.
+    unsafe {
+        let mut seq = rd32(p, 8).wrapping_add(1) | 1;
+        if seq == u32::MAX {
+            seq = 1;
+        }
+        wr32(p, 8, seq);
+        fence(Ordering::SeqCst);
+        wr32(p, 12, (hands[0].flags & 0xFF) | ((hands[1].flags & 0xFF) << 8));
+        std::ptr::write_volatile((p + 16) as *mut u64, time_us);
+        wr32(p, 24, head_seq);
+        wr32(p, 28, frame);
+        for (i, h) in hands.iter().enumerate() {
+            let at = 32 + 40 * i;
+            for (k, v) in h.orient.iter().enumerate() {
+                wr32(p, at + 4 * k, v.to_bits());
+            }
+            for (k, v) in h.pos.iter().enumerate() {
+                wr32(p, at + 16 + 4 * k, v.to_bits());
+            }
+            wr32(p, at + 28, h.trigger.to_bits());
+            wr32(p, at + 32, h.grip.to_bits());
+            wr32(p, at + 36, 0);
+        }
+        fence(Ordering::SeqCst);
+        wr32(p, 8, seq.wrapping_add(1));
+    }
+}
+
+/// Marks the hands as gone (no controllers, or the headset went away).
+pub(crate) fn unpublish_hands() {
+    let p = HANDS.load(Ordering::Acquire);
+    if p == 0 {
+        return;
+    }
+    // SAFETY: as in `publish_hands`.
     unsafe {
         let seq = rd32(p, 8).wrapping_add(1) | 1;
         wr32(p, 8, seq);

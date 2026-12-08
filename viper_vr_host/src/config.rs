@@ -41,6 +41,12 @@ pub(crate) struct Config {
     /// Ctrl+Alt+PageUp/PageDown (delay), Left/Right (size), Home (screen in front again),
     /// End (mode).
     pub hotkeys: bool,
+    /// The Quest controllers act as the game's pad (read at the game's start for the hooks).
+    pub controllers: bool,
+    /// The sticks' dead zone (0 to 0.5 of the throw).
+    pub dead_zone: f32,
+    /// The game's rumble in the controllers, 0 (off) to 1.
+    pub vibration: f32,
 }
 
 impl Config {
@@ -57,6 +63,9 @@ impl Config {
         predict_ms: 0.0,
         stats: true,
         hotkeys: true,
+        controllers: true,
+        dead_zone: 0.12,
+        vibration: 1.0,
     };
 }
 
@@ -150,6 +159,15 @@ pub(crate) fn parse(text: &str) -> (Config, String, Vec<String>) {
             "predict_ms" => parse_f32(v, 0.0, 200.0).map(|x| c.predict_ms = x).is_some(),
             "stats" => parse_bool(v).map(|x| c.stats = x).is_some(),
             "hotkeys" => parse_bool(v).map(|x| c.hotkeys = x).is_some(),
+            "controllers" | "mandos" => parse_bool(v).map(|x| c.controllers = x).is_some(),
+            "dead_zone" => parse_f32(v, 0.0, 0.5).map(|x| c.dead_zone = x).is_some(),
+            "vibration" => match parse_bool(v) {
+                Some(x) => {
+                    c.vibration = if x { 1.0 } else { 0.0 };
+                    true
+                }
+                None => parse_f32(v, 0.0, 1.0).map(|x| c.vibration = x).is_some(),
+            },
             "runtime_json" => {
                 // A Windows path: taken whole (a `#` in it is not a comment).
                 runtime = line.split_once('=').map(|(_, v)| v.trim().trim_matches('"').trim().to_string()).unwrap_or_default();
@@ -188,7 +206,7 @@ pub(crate) fn load(first: bool) {
     }
     let c = update(|cur| *cur = c);
     crate::log!(
-        "settings ({}): enabled={} mode={:?} delay_frames={} fov_v_deg={} fov_margin={} image_scale={} fov_horizontal={} screen={}m at {}m predict_ms={} stats={} hotkeys={} runtime_json={}",
+        "settings ({}): enabled={} mode={:?} delay_frames={} fov_v_deg={} fov_margin={} image_scale={} fov_horizontal={} screen={}m at {}m predict_ms={} stats={} hotkeys={} controllers={} dead_zone={} vibration={} runtime_json={}",
         if stamp.is_some() { "viper_vr_host.toml" } else { "defaults, no viper_vr_host.toml" },
         c.enabled,
         c.mode,
@@ -202,6 +220,9 @@ pub(crate) fn load(first: bool) {
         c.predict_ms,
         c.stats,
         c.hotkeys,
+        c.controllers,
+        c.dead_zone,
+        c.vibration,
         if runtime.is_empty() { "(the system's)" } else { runtime.as_str() }
     );
 }
@@ -221,6 +242,10 @@ mod tests {
         assert_eq!(c.fov_v_deg, 0.0);
         assert_eq!(runtime, "C:\\Program Files\\X #1\\rt.json");
         assert_eq!(bad.len(), 2, "{bad:?}");
+        let (c, _, bad) = parse("mandos = no\ndead_zone = 0,2\nvibration = 0.5\n");
+        assert!(!c.controllers && bad.is_empty());
+        assert!((c.dead_zone - 0.2).abs() < 1e-6 && (c.vibration - 0.5).abs() < 1e-6);
+        assert_eq!(parse("vibration = off").0.vibration, 0.0);
     }
 
     #[test]

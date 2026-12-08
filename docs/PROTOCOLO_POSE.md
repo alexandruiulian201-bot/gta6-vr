@@ -1,12 +1,12 @@
-# Protocolo de pose VR (VRP1 y VRG1)
+# Protocolo de pose VR (VRP1, VRG1 y VRH1)
 
-Dos bloques de memoria compartida entre `viper_vr_host.dll` (la parte de las gafas, que Darner
-carga desde `%LOCALAPPDATA%\darner\mods`) y el mod `viper_vr` (la parte del juego). Los dos los
+Tres bloques de memoria compartida entre `viper_vr_host.dll` (la parte de las gafas, que Darner
+carga desde `%LOCALAPPDATA%\darner\mods`) y el mod `viper_vr` (la parte del juego). Los tres los
 **crea el host** cuando Darner hace su ventana de imagen. Como el juego corre dentro del proceso
 de Darner, el mod los abre con `OpenFileMappingW` + `MapViewOfFile` (resueltos con
 `viper::host::resolve_proc`).
 
-Los dos usan un seqlock. Escritura: `seq += 1` (impar) → campos → `seq += 1` (par). Lectura: leer
+Los tres usan un seqlock. Escritura: `seq += 1` (impar) → campos → `seq += 1` (par). Lectura: leer
 `seq`, si es impar reintentar; leer campos; releer `seq` y descartar si cambió.
 
 ## VRP1: la pose de la cabeza (`Local\ViperVrPose`, 128 bytes)
@@ -45,7 +45,7 @@ se dibujó, y pasa a pantalla plana cuando el mod no está girando la cámara co
 | 0      | u32      | magic        | `0x31475256` ("VRG1"), lo pone el host |
 | 4      | u32      | version      | 1 |
 | 8      | u32      | seq          | seqlock |
-| 12     | u32      | flags        | bit0: la cámara del mod está en pantalla y esta llamada la giró con una pose de las gafas |
+| 12     | u32      | flags        | bit0: la cámara del mod está en pantalla y esta llamada la giró con una pose de las gafas; bit 1 (valor 2) GAME_STRAFE: a pie, con un arma en la mano y el stick de lado o hacia atrás; el host mantiene el gatillo izquierdo (apuntar) mientras esté puesto y las llamadas del mod sigan llegando (caduca a los 300 ms). |
 | 16     | u32      | applied_seq  | el `seq` de VRP1 de la pose aplicada (0: ninguna) |
 | 20     | u32      | calls        | cuenta las llamadas que giraron la cámara |
 | 24     | f32      | fov_deg      | FOV vertical puesto a la cámara, en grados |
@@ -56,3 +56,30 @@ Si `calls` no cambia en 500 ms, el host considera que el mod no está girando la
 El host guarda lo leído en cada `Present` y a la imagen que se presenta le asigna lo que leyó
 `delay_frames` presentaciones antes (ajuste del host): es lo que tarda el juego en enseñar lo que
 el mod giró.
+
+## VRH1: las manos (`Local\ViperVrHands`, 128 bytes)
+
+Lo **escribe** el host (0.3 o posterior) en cada fotograma de las gafas, con la posicion de agarre
+("grip pose" de OpenXR) de cada mando Touch, y lo **lee** el mod (0.7.1 o posterior) en cada
+llamada del hook para llevar las manos del personaje a los mandos.
+
+| Offset | Tipo     | Campo        | Notas |
+|-------:|----------|--------------|-------|
+| 0      | u32      | magic        | `0x31485256` ("VRH1") |
+| 4      | u32      | version      | 1 |
+| 8      | u32      | seq          | seqlock |
+| 12     | u32      | flags        | mano izquierda en los bits 0-7, derecha en los bits 8-15: bit0 orientacion valida, bit1 posicion valida, bit2 el mando se esta viendo ahora (si no, las gafas lo estiman) |
+| 16     | u64      | time_us      | microsegundos desde que empezo la sesion de las gafas |
+| 24     | u32      | head_seq     | el `seq` de VRP1 publicado en el mismo fotograma |
+| 28     | u32      | frame        | contador de fotogramas de las gafas |
+| 32     | 40 bytes | izquierda    | ver abajo |
+| 72     | 40 bytes | derecha      | ver abajo |
+| 112    | 16 bytes | reservado    | a cero |
+
+Cada mano (40 bytes): `orient` f32 x4 (cuaternion OpenXR x, y, z, w), `pos` f32 x3 (metros, el
+mismo espacio LOCAL que la cabeza de VRP1 y para el mismo instante), `trigger` f32 (gatillo, 0 a
+1), `grip` f32 (agarre, 0 a 1), 4 bytes reservados.
+
+Si `seq` no cambia en 500 ms, o a una mano le faltan los bits 0 y 1, el mod deja ese brazo a la
+animacion del juego. El mod usa la mano respecto a la cabeza (`pos` de la mano menos `pos` de
+VRP1), girada igual que gira la camara, y la pone a esa distancia de la camara del juego.

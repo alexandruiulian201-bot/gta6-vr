@@ -99,7 +99,7 @@ unsafe fn rd<T: Copy>(base: usize, off: usize) -> T {
 }
 
 /// Replaces the program's import `dll!name` with `hook`; returns what was there.
-unsafe fn patch_import(dll: &str, name: &str, hook: usize) -> Option<usize> {
+pub(crate) unsafe fn patch_import(dll: &str, name: &str, hook: usize) -> Option<usize> {
     let base = GetModuleHandleW(None).ok()?.0 as usize;
     if rd::<u16>(base, 0) != 0x5A4D {
         return None;
@@ -166,6 +166,11 @@ pub(crate) fn install() {
         if !any {
             log!("no DXGI factory import to hook: this program is not the Darner this DLL was written for; nothing will be shown in the headset");
         }
+    }
+    if crate::config::get().controllers {
+        crate::pad::install();
+    } else {
+        log!("pad: controllers = false in the settings: the Quest controllers are not used as the pad");
     }
 }
 
