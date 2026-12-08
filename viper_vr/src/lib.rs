@@ -49,11 +49,13 @@
 //!
 //! Settings (`[mod]`): `fov` (deg, without headset), `fov_from_headset` (true), `mouse_pitch`
 //! (false), `invert_roll` (false), `foot_height`, `foot_forward`, `veh_height`, `veh_forward`,
-//! `near_clip`, `every_call` (true; false = turn the camera from the timer only, as before, for
-//! comparison), `diag` (true: the rate report in the log), `hide_body` (true: the player's ped is
-//! invisible while VR is on). Booleans take true/false, 1/0, si/no, yes/no, on/off or
-//! verdadero/falso, any case; numbers take a decimal point or a decimal comma. The settings in
-//! effect are logged when the mod starts.
+//! `near_clip`, `veh_near_clip`, `eye_forward`, `eye_up`, `veh_eye_forward`, `veh_eye_up`,
+//! `arms_in_vehicle` (false), `arms_on_fall` (false), `every_call` (true; false = turn the camera
+//! from the timer only, as before, for comparison), `diag` (true: the rate report in the log),
+//! `hide_body` (true: the player's ped is invisible while VR is on), `hide_on_fall` (true: hide
+//! the player's ped while fallen / ragdolling even if `hide_body` is off). Booleans take true/false,
+//! 1/0, si/no, yes/no, on/off or verdadero/falso, any case; numbers take a decimal point or a
+//! decimal comma. The settings in effect are logged when the mod starts.
 
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(test, allow(dead_code))]
@@ -102,9 +104,14 @@ const DEFAULT_FOOT_FORWARD: f32 = 0.15;
 const DEFAULT_VEH_HEIGHT: f32 = 0.58;
 const DEFAULT_VEH_FORWARD: f32 = 0.20;
 const DEFAULT_NEAR_CLIP: f32 = 0.12;
+/// Closer near clip inside a vehicle cabin so the roof liner and A-pillar are not sliced open.
+const DEFAULT_VEH_NEAR_CLIP: f32 = 0.05;
 /// The eyes from the head bone, in the ped's axes (metres): a little forward and up.
 const DEFAULT_EYE_FORWARD: f32 = 0.10;
 const DEFAULT_EYE_UP: f32 = 0.07;
+/// In a vehicle, keep the eyes lower than on foot so the camera stays below the car roof.
+const DEFAULT_VEH_EYE_FORWARD: f32 = 0.10;
+const DEFAULT_VEH_EYE_UP: f32 = 0.02;
 /// How quickly the camera follows the head (seconds to cover about two thirds of a move): enough
 /// to take the jolts of the steps out without letting the head get in front of it.
 const DEFAULT_HEAD_SMOOTH: f32 = 0.05;
@@ -138,6 +145,12 @@ const VEHICLE_REATTACH_US: u64 = 1_000_000;
 /// The same on foot with `head_move = raro` (the head bobs while running: a wider margin).
 const FOOT_REATTACH_M: f32 = 0.10;
 const FOOT_REATTACH_US: u64 = 1_000_000;
+/// Large posture shift (entering a car, crouching, being knocked back): reattach sooner than the
+/// 1 s `raro` cooldown so the camera does not sit inside the head or car roof.
+const REATTACH_URGENT_M: f32 = 0.18;
+const REATTACH_URGENT_US: u64 = 150_000;
+/// Consecutive non-upright skeleton samples before arm IK pauses (ragdoll, knocked down).
+const ARMS_FALL_STREAK: u32 = 3;
 /// See [`Config::run_forward`].
 const DEFAULT_RUN_FORWARD: f32 = 0.15;
 /// A controller further than this from the headset (m) is not in a hand.
@@ -830,16 +843,22 @@ struct Config {
     veh_height: f32,
     veh_forward: f32,
     near_clip: f32,
+    veh_near_clip: f32,
     /// Turn the camera on every hook call (any thread) instead of only from the timer.
     every_call: bool,
     /// Write the rate report to the log every 30 s while VR is on, and once when it goes off.
     diag: bool,
     /// Draw the player's ped invisible while VR is on (the camera is inside the head).
     hide_body: bool,
+    /// Hide the player's ped while fallen / ragdolling (`hide_on_fall`; on by default so the
+    /// tumbling head, hair and torso do not clip into the camera when `hide_body = false`).
+    hide_on_fall: bool,
     /// The camera rides on the head bone (else on the fixed offsets above).
     follow_head: bool,
     eye_forward: f32,
     eye_up: f32,
+    veh_eye_forward: f32,
+    veh_eye_up: f32,
     head_smooth: f32,
     /// Standing still, turn the body to the view when the player looks far to a side or behind.
     turn_body: bool,
@@ -857,6 +876,12 @@ struct Config {
     head_root: bool,
     /// The player's hands go where the VR controllers are (`arms`; host 0.3 or later).
     arms: bool,
+    /// Keep arm IK active inside vehicles even when unarmed (`arms_in_vehicle`; off by default so
+    /// the game's steering-wheel and handlebar animations are not fought by the controllers, while
+    /// still keeping VR aiming active when a weapon is drawn).
+    arms_in_vehicle: bool,
+    /// Keep arm IK active while fallen / ragdolling (`arms_on_fall`; off by default).
+    arms_on_fall: bool,
     /// The hands turn as the controllers do (`hand_turn`). The wrist is `hand_back` m behind the
     /// controller's grip along the fingers and `hand_depth` m towards the back of the hand; and
     /// the hand is turned from the grip by `hand_roll`, `hand_side` and `hand_bend` degrees (see
@@ -964,12 +989,16 @@ impl Config {
         veh_height: DEFAULT_VEH_HEIGHT,
         veh_forward: DEFAULT_VEH_FORWARD,
         near_clip: DEFAULT_NEAR_CLIP,
+        veh_near_clip: DEFAULT_VEH_NEAR_CLIP,
         every_call: true,
         diag: true,
         hide_body: true,
+        hide_on_fall: true,
         follow_head: true,
         eye_forward: DEFAULT_EYE_FORWARD,
         eye_up: DEFAULT_EYE_UP,
+        veh_eye_forward: DEFAULT_VEH_EYE_FORWARD,
+        veh_eye_up: DEFAULT_VEH_EYE_UP,
         head_smooth: DEFAULT_HEAD_SMOOTH,
         turn_body: true,
         turn_angle: DEFAULT_TURN_ANGLE,
@@ -980,6 +1009,8 @@ impl Config {
         auto_lead: true,
         head_root: true,
         arms: true,
+        arms_in_vehicle: false,
+        arms_on_fall: false,
         strafe: true,
         sidestep: None,
         sidestep_armed: true,
@@ -1013,12 +1044,16 @@ impl Config {
             veh_height: f32_setting(m, "veh_height", DEFAULT_VEH_HEIGHT, 0.2, 1.0),
             veh_forward: f32_setting(m, "veh_forward", DEFAULT_VEH_FORWARD, 0.0, 0.6),
             near_clip: f32_setting(m, "near_clip", DEFAULT_NEAR_CLIP, 0.05, 0.6),
+            veh_near_clip: f32_setting(m, "veh_near_clip", DEFAULT_VEH_NEAR_CLIP, 0.03, 0.6),
             every_call: bool_setting(m, "every_call", true),
             diag: bool_setting(m, "diag", true),
             hide_body: bool_setting(m, "hide_body", true),
+            hide_on_fall: bool_setting(m, "hide_on_fall", true),
             follow_head: bool_setting(m, "follow_head", true),
             eye_forward: f32_setting(m, "eye_forward", DEFAULT_EYE_FORWARD, -0.1, 0.3),
             eye_up: f32_setting(m, "eye_up", DEFAULT_EYE_UP, -0.1, 0.3),
+            veh_eye_forward: f32_setting(m, "veh_eye_forward", DEFAULT_VEH_EYE_FORWARD, -0.1, 0.3),
+            veh_eye_up: f32_setting(m, "veh_eye_up", DEFAULT_VEH_EYE_UP, -0.15, 0.3),
             head_smooth: f32_setting(m, "head_smooth", DEFAULT_HEAD_SMOOTH, 0.0, 0.5),
             turn_body: bool_setting(m, "turn_body", true),
             turn_angle: f32_setting(m, "turn_angle", DEFAULT_TURN_ANGLE, 10.0, 170.0),
@@ -1037,6 +1072,8 @@ impl Config {
             auto_lead: bool_setting(m, "auto_lead", true),
             head_root: bool_setting(m, "head_root", true),
             arms: bool_setting(m, "arms", true),
+            arms_in_vehicle: bool_setting(m, "arms_in_vehicle", false),
+            arms_on_fall: bool_setting(m, "arms_on_fall", false),
             hand_turn: bool_setting(m, "hand_turn", true),
             hand_back: f32_setting(m, "hand_back", DEFAULT_HAND_BACK, 0.0, 0.2),
             hand_depth: f32_setting(m, "hand_depth", DEFAULT_HAND_DEPTH, -0.1, 0.1),
@@ -1101,6 +1138,76 @@ impl Config {
             Vec3::new(0.0, self.foot_forward, self.foot_height)
         }
     }
+
+    fn near_clip_for(&self, in_vehicle: bool) -> f32 {
+        if in_vehicle {
+            self.veh_near_clip
+        } else {
+            self.near_clip
+        }
+    }
+
+    fn eye_offset_for(&self, on_foot: bool) -> (f32, f32) {
+        if on_foot {
+            (self.eye_forward, self.eye_up)
+        } else {
+            (self.veh_eye_forward, self.veh_eye_up)
+        }
+    }
+}
+
+/// Whether VR arm IK should run on this call or pause so the game's own animation keeps the arms.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ArmPause {
+    Active,
+    Vehicle,
+    Fallen,
+}
+
+fn arm_pause(
+    on_foot: bool,
+    armed: bool,
+    fallen: bool,
+    arms_in_vehicle: bool,
+    arms_on_fall: bool,
+) -> ArmPause {
+    if !on_foot && !armed && !arms_in_vehicle {
+        ArmPause::Vehicle
+    } else if fallen && !arms_on_fall {
+        ArmPause::Fallen
+    } else {
+        ArmPause::Active
+    }
+}
+
+fn should_hide_body(hide_body: bool, hide_on_fall: bool, lost_screen: bool, fallen: bool) -> bool {
+    !lost_screen && (hide_body || (hide_on_fall && fallen))
+}
+
+/// Whether an attached camera should be re-attached at `off` (in ped axes) now, `since_us` after
+/// the previous attachment.
+fn should_reattach(
+    applied: Option<Vec3>,
+    off: Vec3,
+    since_us: u64,
+    on_foot: bool,
+    rare: bool,
+) -> bool {
+    let Some(a) = applied else { return true };
+    let dist = (a - off).length();
+    if dist < 0.002 {
+        return false;
+    }
+    if !rare {
+        return true;
+    }
+    let (far, every) = if on_foot {
+        (FOOT_REATTACH_M, FOOT_REATTACH_US)
+    } else {
+        (VEHICLE_REATTACH_M, VEHICLE_REATTACH_US)
+    };
+    (dist >= far && since_us >= every)
+        || (dist >= REATTACH_URGENT_M && since_us >= REATTACH_URGENT_US)
 }
 
 // --- State of the home thread (actions, timer) -------------------------------------------------------
@@ -1404,9 +1511,11 @@ struct Frame {
     link: PoseLink,
     hands: HandsLink,
     /// A line about the arms for the log (written by the timer when `note` is free), and for
-    /// the report: hook calls that gave the arms a goal (left, right).
+    /// the report: hook calls that gave the arms a goal (left, right), or paused them (vehicle,
+    /// fallen).
     arm_note: Option<String>,
     arm_goals: [u32; 2],
+    arm_paused: [u32; 2],
     /// The last call asked for the aim, to walk back or sideways facing the view (strafe.rs).
     strafing: bool,
     /// The stick asks for a step to a side or back with empty hands, and `sidestep` is set.
@@ -1566,6 +1675,7 @@ impl Frame {
             hands: HandsLink::new(),
             arm_note: None,
             arm_goals: [0; 2],
+            arm_paused: [0; 2],
             strafing: false,
             sidestepping: false,
             standing: false,
@@ -1647,6 +1757,7 @@ impl Frame {
         if !sidestep::active() {
             sidestep::rest();
         }
+        pose::set_goals(0, [None; 2], [None; 2]);
         self.game.stopped();
     }
 
@@ -1920,6 +2031,25 @@ impl Frame {
         else {
             return;
         };
+        match arm_pause(
+            t.on_foot,
+            t.armed,
+            self.follower.fallen(ARMS_FALL_STREAK),
+            self.config.arms_in_vehicle,
+            self.config.arms_on_fall,
+        ) {
+            ArmPause::Vehicle => {
+                self.arm_paused[0] += 1;
+                pose::set_goals(now_us, [None; 2], [None; 2]);
+                return;
+            }
+            ArmPause::Fallen => {
+                self.arm_paused[1] += 1;
+                pose::set_goals(now_us, [None; 2], [None; 2]);
+                return;
+            }
+            ArmPause::Active => {}
+        }
         // SAFETY: inside the hook (or the timer); `t.ped` is the local player's ped right now.
         if let Some(line) = unsafe { pose::prepare(t.ped) } {
             self.arm_note = Some(line);
@@ -2061,9 +2191,10 @@ impl Frame {
             Some(v) => eye_direction(v, unsafe { viper_rt::engine::heading(t.ped) }),
             None => Vec3::new(0.0, 1.0, 0.0),
         };
+        let (eye_forward, eye_up) = cfg.eye_offset_for(t.on_foot);
         let goal = match head {
             Some(h) => {
-                let g = h + ahead * cfg.eye_forward + Vec3::new(0.0, 0.0, cfg.eye_up);
+                let g = h + ahead * eye_forward + Vec3::new(0.0, 0.0, eye_up);
                 Vec3::new(
                     g.x.clamp(-0.5, 0.5),
                     g.y.clamp(-0.5, 0.9),
@@ -2177,19 +2308,13 @@ impl Frame {
                 return;
             }
         }
-        if self.applied_off.is_some_and(|a| (a - off).length() < 0.002) {
-            return;
-        }
-        let (far, every) = if t.on_foot {
-            (FOOT_REATTACH_M, FOOT_REATTACH_US)
-        } else {
-            (VEHICLE_REATTACH_M, VEHICLE_REATTACH_US)
-        };
-        if rare
-            && self.applied_off.is_some_and(|a| {
-                (a - off).length() < far || now_us.saturating_sub(self.attach_us) < every
-            })
-        {
+        if !should_reattach(
+            self.applied_off,
+            off,
+            now_us.saturating_sub(self.attach_us),
+            t.on_foot,
+            rare,
+        ) {
             return;
         }
         self.attach_us = now_us;
@@ -2752,7 +2877,7 @@ fn register(m: &mut Mod) {
     // The settings in effect (viper.toml's `[mod]` wins over viper_vr.toml; a value that doesn't
     // read is the default), so a test log says what was tested.
     viper::log!(
-        "vr: settings fov={} fov_from_headset={} mouse_pitch={} invert_roll={} foot={}/{} veh={}/{} near_clip={} every_call={} diag={} hide_body={} follow_head={} eye={}/{} head_smooth={} turn_body={} turn={}/{} head_move={} run_forward={} lead_frames={} auto_lead={} head_root={} arms={} strafe={} sidestep={} sidestep_armed={} hand_turn={} hand={}/{} hand_tune={}/{}/{} shoulder_follow={} clothes_follow={} arm_frame={} body_follow={} twin_follow={} arm_follow={} arm_model={} hand_aim={} hand_move={} aim_record={} aim_dot={} dot={}/{}",
+        "vr: settings fov={} fov_from_headset={} mouse_pitch={} invert_roll={} foot={}/{} veh={}/{} near_clip={} veh_near_clip={} every_call={} diag={} hide_body={} hide_on_fall={} follow_head={} eye={}/{} veh_eye={}/{} head_smooth={} turn_body={} turn={}/{} head_move={} run_forward={} lead_frames={} auto_lead={} head_root={} arms={} arms_in_vehicle={} arms_on_fall={} strafe={} sidestep={} sidestep_armed={} hand_turn={} hand={}/{} hand_tune={}/{}/{} shoulder_follow={} clothes_follow={} arm_frame={} body_follow={} twin_follow={} arm_follow={} arm_model={} hand_aim={} hand_move={} aim_record={} aim_dot={} dot={}/{}",
         config.fov,
         config.fov_from_headset,
         config.mouse_pitch,
@@ -2762,12 +2887,16 @@ fn register(m: &mut Mod) {
         config.veh_height,
         config.veh_forward,
         config.near_clip,
+        config.veh_near_clip,
         config.every_call,
         config.diag,
         config.hide_body,
+        config.hide_on_fall,
         config.follow_head,
         config.eye_forward,
         config.eye_up,
+        config.veh_eye_forward,
+        config.veh_eye_up,
         config.head_smooth,
         config.turn_body,
         config.turn_angle,
@@ -2782,6 +2911,8 @@ fn register(m: &mut Mod) {
         config.auto_lead,
         config.head_root,
         config.arms,
+        config.arms_in_vehicle,
+        config.arms_on_fall,
         config.strafe,
         config.sidestep.map_or_else(|| String::from("off"), sidestep::Method::name),
         config.sidestep_armed,
@@ -3465,7 +3596,9 @@ fn toggle(g: &Game<'_>, shared: &Shared) -> Result<()> {
     let s = shared.clone();
     let task = g.every(1, move |g| tick(g, &s));
     shared.borrow_mut().tick = Some(task);
-    hide_player(g, shared);
+    if cfg.hide_body {
+        hide_player_now(g, shared);
+    }
     viper::log!(
         "vr: enabled (rotation written {}; rate report {}; body {})",
         if cfg.every_call {
@@ -3665,7 +3798,10 @@ fn create_camera(g: &Game<'_>, shared: &Shared) -> Result<Camera> {
         },
         cfg.fov,
     )?;
-    let _ = cam.set_clip(cfg.near_clip, g.rendered_clip().1.max(MIN_FAR_CLIP));
+    let _ = cam.set_clip(
+        cfg.near_clip_for(in_vehicle),
+        g.rendered_clip().1.max(MIN_FAR_CLIP),
+    );
     if let Err(e) = cam.attach_to(&me.entity(), offset) {
         cam.destroy();
         return Err(e);
@@ -3679,13 +3815,10 @@ fn release(g: &Game<'_>, cam: Camera) {
     cam.destroy();
 }
 
-/// Draws the player's ped invisible (`hide_body`), and keeps it so: the game may reset the alpha
-/// (a respawn, a cutscene, another character), so the timer calls this every run. If the player is
-/// now another ped, the one hidden before is shown again first.
-fn hide_player(g: &Game<'_>, shared: &Shared) {
-    if !shared.borrow().config.hide_body {
-        return;
-    }
+/// Draws the player's ped invisible (`hide_body` or `hide_on_fall`), and keeps it so: the game
+/// may reset the alpha (a respawn, a cutscene, another character), so the timer calls this every
+/// run. If the player is now another ped, the one hidden before is shown again first.
+fn hide_player_now(g: &Game<'_>, shared: &Shared) {
     let Ok(me) = g.player() else { return };
     let body = me.entity();
     let Ok(h) = body.handle() else { return };
@@ -3701,7 +3834,7 @@ fn hide_player(g: &Game<'_>, shared: &Shared) {
     }
 }
 
-/// Shows the ped hidden by [`hide_player`] again, if any.
+/// Shows the ped hidden by [`hide_player_now`] again, if any.
 fn show_player(g: &Game<'_>, shared: &Shared) {
     let hidden = shared.borrow_mut().hidden.take();
     if let Some(h) = hidden {
@@ -3732,14 +3865,22 @@ fn deactivate(g: &Game<'_>, shared: &Shared, unloading: bool) {
     match FRAME.with(|f| {
         let line = if was_on { f.report(now_us, true) } else { None };
         f.unpublish();
-        (line, f.lost.take(), f.arm_goals, f.config.arms)
+        (
+            line,
+            f.lost.take(),
+            f.arm_goals,
+            f.arm_paused,
+            f.config.arms,
+        )
     }) {
-        Some((line, lost, goals, arms)) => {
+        Some((line, lost, goals, paused, arms)) => {
             if arms && was_on {
                 viper::log!(
-                    "vr arms: goals given L {} R {} | {}",
+                    "vr arms: goals given L {} R {}, paused veh {} fallen {} | {}",
                     goals[0],
                     goals[1],
+                    paused[0],
+                    paused[1],
                     pose::describe()
                 );
             }
@@ -3903,6 +4044,10 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
     let in_vehicle = me.vehicle().ok().flatten().is_some();
     let key = (me.entity().address(), me.entity().slot(), in_vehicle);
     if shared.borrow().attached != Some(key) {
+        let _ = cam.set_clip(
+            cfg.near_clip_for(in_vehicle),
+            g.rendered_clip().1.max(MIN_FAR_CLIP),
+        );
         if in_vehicle || cfg.head_move != HeadMove::Coord {
             let _ = cam.attach_to(&me.entity(), cfg.offset_for(in_vehicle));
         } else {
@@ -3959,8 +4104,8 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
     }
     if lost_screen {
         show_player(g, shared);
-    } else {
-        hide_player(g, shared);
+    } else if cfg.hide_body {
+        hide_player_now(g, shared);
     }
 
     // Hand the camera to the per-call update (again, if it found it gone), count this run, and
@@ -3975,7 +4120,7 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
         on_foot: !in_vehicle,
         armed: me.is_armed().unwrap_or(false),
     });
-    let Some((report, events, note, view_yaw)) = FRAME.with(|f| {
+    let Some((report, events, note, view_yaw, fallen)) = FRAME.with(|f| {
         if fresh {
             // A new camera, made with `cfg.fov`: the game may give it the id of the one that is
             // gone, so the fov applied to that one must not carry over, and that id, ours again,
@@ -3995,15 +4140,21 @@ fn tick(g: &Game<'_>, shared: &Shared) -> Result<Flow> {
             events,
             f.note.take().or_else(|| f.arm_note.take()),
             f.view_yaw,
+            f.follower.fallen(ARMS_FALL_STREAK),
         )
     }) else {
         return Ok(Flow::Continue);
     };
+    if should_hide_body(cfg.hide_body, cfg.hide_on_fall, lost_screen, fallen) {
+        hide_player_now(g, shared);
+    } else {
+        show_player(g, shared);
+    }
     // Standing still, the body turns to where the player looks once that is far to a side (the
     // stick turning the view, or the head): else the camera, ahead of the head in the view,
     // looks at the body from in front of it, or back over its shoulder.
     // Not while aiming: the game turns the body to the aim itself.
-    if cfg.turn_body && !in_vehicle && !lost_screen && !g.is_aiming() {
+    if cfg.turn_body && !in_vehicle && !lost_screen && !fallen && !g.is_aiming() {
         if let (Some(view), Ok(body)) = (view_yaw, me.heading()) {
             let speed = me.entity().speed().unwrap_or(f32::INFINITY);
             let mut st = shared.borrow_mut();
@@ -4405,5 +4556,94 @@ mod tests {
         g.config.diag = false;
         g.start(10_000_000);
         assert!(g.report(50_000_000, true).is_none() && g.report(50_000_000, false).is_none());
+    }
+
+    #[test]
+    fn arms_pause_in_vehicle_and_when_fallen_unless_overridden() {
+        assert_eq!(
+            arm_pause(true, false, false, false, false),
+            ArmPause::Active
+        );
+        assert_eq!(
+            arm_pause(false, false, false, false, false),
+            ArmPause::Vehicle
+        );
+        assert_eq!(
+            arm_pause(false, true, false, false, false),
+            ArmPause::Active
+        );
+        assert_eq!(
+            arm_pause(false, false, false, true, false),
+            ArmPause::Active
+        );
+        assert_eq!(arm_pause(true, false, true, false, false), ArmPause::Fallen);
+        assert_eq!(arm_pause(true, false, true, false, true), ArmPause::Active);
+        assert_eq!(arm_pause(false, true, true, false, false), ArmPause::Fallen);
+        // Vehicle check wins over fallen when unarmed and neither override is set.
+        assert_eq!(
+            arm_pause(false, false, true, false, false),
+            ArmPause::Vehicle
+        );
+        // Even with arms_in_vehicle enabled, fallen still pauses unless arms_on_fall is set.
+        assert_eq!(arm_pause(false, false, true, true, false), ArmPause::Fallen);
+    }
+
+    #[test]
+    fn hide_body_during_fall_unless_disabled_or_lost_screen() {
+        assert!(!should_hide_body(false, true, false, false));
+        assert!(should_hide_body(false, true, false, true));
+        assert!(!should_hide_body(false, false, false, true));
+        assert!(should_hide_body(true, false, false, false));
+        assert!(!should_hide_body(true, true, true, true));
+    }
+
+    #[test]
+    fn urgent_reattach_fires_on_large_posture_shifts() {
+        let base = Vec3::new(0.0, 0.10, 0.65);
+        // First attach always runs.
+        assert!(should_reattach(None, base, 0, true, true));
+        // Tiny move (< 2 mm) never reattaches.
+        assert!(!should_reattach(
+            Some(base),
+            base + Vec3::new(0.0, 0.0, 0.001),
+            5_000_000,
+            true,
+            true
+        ));
+        // Normal bob (12 cm on foot) waits for the 1 s cooldown in rare mode.
+        let bob = base + Vec3::new(0.0, 0.0, 0.12);
+        assert!(!should_reattach(Some(base), bob, 300_000, true, true));
+        assert!(should_reattach(
+            Some(base),
+            bob,
+            FOOT_REATTACH_US,
+            true,
+            true
+        ));
+        // Large shift (25 cm, e.g. ducking into a car) reattaches after the short urgent cooldown.
+        let duck = base - Vec3::new(0.0, 0.0, 0.25);
+        assert!(!should_reattach(Some(base), duck, 50_000, true, true));
+        assert!(should_reattach(
+            Some(base),
+            duck,
+            REATTACH_URGENT_US,
+            true,
+            true
+        ));
+        // Non-rare (Attach) mode always reattaches past 2 mm.
+        assert!(should_reattach(
+            Some(base),
+            base + Vec3::new(0.0, 0.0, 0.01),
+            0,
+            true,
+            false
+        ));
+    }
+
+    #[test]
+    fn vehicle_uses_closer_clip_and_lower_eyes() {
+        let cfg = Config::DEFAULT;
+        assert!(cfg.near_clip_for(true) < cfg.near_clip_for(false));
+        assert!(cfg.eye_offset_for(false).1 < cfg.eye_offset_for(true).1);
     }
 }

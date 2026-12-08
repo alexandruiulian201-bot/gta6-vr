@@ -214,6 +214,12 @@ impl Follower {
         (None, None)
     }
 
+    /// Whether the ped appears to have fallen (ragdoll, knocked down, swimming): the skeleton was
+    /// read as upright before, and the last `after` samples in a row did not.
+    pub fn fallen(&self, after: u32) -> bool {
+        self.good > 0 && self.bad_streak >= after
+    }
+
     /// Reads `ped` (the local player's `CPed*`).
     ///
     /// # Safety
@@ -557,5 +563,28 @@ mod tests {
         }
         assert_eq!(f.judge(down.0, down.1), (None, Some(false)));
         assert!(!f.trusted);
+    }
+
+    #[test]
+    fn fallen_after_streak_and_recovers_on_standing() {
+        let mut f = Follower::new();
+        let up = (Vec3::new(0.0, 0.05, 0.62), Vec3::new(0.0, 0.0, 0.0));
+        let down = (Vec3::new(0.0, 0.05, -0.62), Vec3::new(0.0, 0.0, 0.0));
+        // Never read upright yet: never counts as fallen (fail-safe when follow_head is off).
+        for _ in 0..5 {
+            f.judge(down.0, down.1);
+            assert!(!f.fallen(3));
+        }
+        // Once seen upright, a brief glitch does not trip it, a sustained fall does.
+        f.judge(up.0, up.1);
+        assert!(!f.fallen(3));
+        f.judge(down.0, down.1);
+        f.judge(down.0, down.1);
+        assert!(!f.fallen(3));
+        f.judge(down.0, down.1);
+        assert!(f.fallen(3));
+        // Back upright: recovers at once.
+        f.judge(up.0, up.1);
+        assert!(!f.fallen(3));
     }
 }
