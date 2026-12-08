@@ -31,6 +31,10 @@ Host: `hooks.rs`, `capture.rs`, `xr.rs`, `render.rs`, `xr_input.rs` + `padmap.rs
 ```sh
 # Any OS (the mod's 76 unit tests are plain maths/parsing):
 cd viper_vr && cargo test --target <your host triple, e.g. x86_64-unknown-linux-gnu>
+# On Windows the DLL link flags (/NOENTRY...) break the test executable; a RUSTFLAGS of one space
+# replaces them for the test run (this is what CI does):
+#   cmd:        cd viper_vr && set "RUSTFLAGS= " && cargo test
+#   PowerShell: cd viper_vr; $env:RUSTFLAGS = " "; cargo test
 # Type-check both DLLs from any OS (needs: rustup target add x86_64-pc-windows-msvc):
 cd viper_vr && cargo check --release
 cd viper_vr_host && cargo check --release --target x86_64-pc-windows-msvc
@@ -38,7 +42,7 @@ cd viper_vr_host && cargo check --release --target x86_64-pc-windows-msvc
 # or scripts\build_viper_vr.cmd / scripts\build_host.cmd (set GTA6_DIR, or ONLY_BUILD=1).
 ```
 
-CI (`.github/workflows/build.yml`) builds both on windows-latest and runs the host tests. Keep it
+CI (`.github/workflows/build.yml`) builds both on windows-latest and runs the tests of both. Keep it
 green; don't skip or delete tests to make it pass.
 
 ## Hard rules
