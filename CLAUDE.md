@@ -1,0 +1,79 @@
+# CLAUDE.md
+
+Instructions for Claude Code (and other AI coding agents) working on this repository. Humans:
+see README.md and CONTRIBUTING.md.
+
+## What this is
+
+A VR mod for GTA VI (game build **1.0.2.1**) running on the Xbox Series emulators Darner or larp,
+with the VIper mod loader. Target: Meta Quest 3 through Virtual Desktop (VDXR OpenXR runtime).
+Long-term goal: something like VRIK for Skyrim (full body, arm IK, hand aiming, holsters).
+
+Two Rust crates, each its own workspace (build them separately, from their own folder):
+
+| Crate | Output | Notes |
+|-------|--------|-------|
+| `viper_vr/` | `viper_vr.dll`, a VIper mod | `no_std`, freestanding DLL (`/NOENTRY /NODEFAULTLIB`, see `.cargo/config.toml`), links `viper` + `viper-rt` from the VIper git tag `v0.2.22`. Runs inside the game: camera, body, arms, shots, aim dot, locomotion. |
+| `viper_vr_host/` | `viper_vr_host.dll`, loaded by the emulator from its mods folder | `std` Rust with `windows` 0.62 and `openxr-sys` 0.14 (no OpenXR loader). Hooks DXGI and XInput, runs the OpenXR session on the emulator's D3D12 device, controllers as Xbox pad. |
+
+They talk through two shared-memory blocks, `Local\ViperVrPose` (VRP1, host -> mod: head and hand
+poses) and `Local\ViperVrGame` (VRG1, mod -> host). Layout: `docs/PROTOCOLO_POSE.md` (Spanish).
+Plan and lessons from other VR mods: `docs/PLAN_VR.md` (Spanish).
+
+Key modules: `viper_vr/src/lib.rs` (entry, settings, keys table at the top), `head.rs` (camera on
+the head bone), `pose.rs` (arms after the animation, shots from the gun, aim dot), `strafe.rs` and
+`sidestep.rs` (walking sideways/backwards), `relay.rs` (detours that survive hot reload);
+`force.rs`, `probe.rs`, `watch.rs` are research experiments behind developer keys.
+Host: `hooks.rs`, `capture.rs`, `xr.rs`, `render.rs`, `xr_input.rs` + `padmap.rs` + `pad.rs`, `shm.rs`.
+
+## Build and test
+
+```sh
+# Any OS (the mod's 76 unit tests are plain maths/parsing):
+cd viper_vr && cargo test --target <your host triple, e.g. x86_64-unknown-linux-gnu>
+# Type-check both DLLs from any OS (needs: rustup target add x86_64-pc-windows-msvc):
+cd viper_vr && cargo check --release
+cd viper_vr_host && cargo check --release --target x86_64-pc-windows-msvc
+# Real builds (Windows + MSVC build tools): cargo build --release in each folder,
+# or scripts\build_viper_vr.cmd / scripts\build_host.cmd (set GTA6_DIR, or ONLY_BUILD=1).
+```
+
+CI (`.github/workflows/build.yml`) builds both on windows-latest and runs the host tests. Keep it
+green; don't skip or delete tests to make it pass.
+
+## Hard rules
+
+1. **Never add game files or binaries**: no game executables, dumps, archives, keys, extracted
+   assets, built DLLs/EXEs, or files from Darner/larp/VIper. `.gitignore` blocks most of them;
+   don't work around it.
+2. **No personal data**: no absolute paths from anyone's machine (`C:\Users\<name>\...`), user
+   names, tokens. Use env vars (`GTA6_DIR`, `LARP_DIR`) or `<game>` placeholders.
+3. **Licences**: the repo is GPL-3.0-or-later. Only copy code from compatible licences (MIT,
+   Apache-2.0, GPL-3.0...) and keep the original notice plus a row in `THIRD_PARTY.md`. Never copy
+   or decompile closed-source mods (VRIK, AFW...). Never paste code from the game.
+4. **Game addresses** (RVAs, offsets, struct layouts) are for build 1.0.2.1: comment each one with
+   what it is and how it was found, and keep them in one place per module.
+5. **Fail safe**: any hook or memory read must check what it finds and log + do nothing instead of
+   crashing the game. VIper hooks can return `Ok(AlreadyPatched)`/`Ok(None)`: treat as not
+   installed. There is no unpatch: anything that must survive a hot reload goes through `relay.rs`.
+6. **Per-frame cost**: the game runs at ~20-40 fps in VR. No allocation, no logging, no blocking
+   locks on the per-frame paths (`on_hook_call`, Present hook, XInput hook). Log lines are
+   synchronous writes on a game thread.
+7. **Never low-pass the head rotation** (it causes sickness); smoothing is only for vertical body
+   motion. Every picture sent to the headset must carry the pose it was drawn with.
+8. **Shared memory**: if you change a block's layout, bump its version, update both crates and
+   `docs/PROTOCOLO_POSE.md` in the same PR.
+9. `viper_vr` is `no_std`: no `std`, no heap unless VIper provides it; use `libm` for maths.
+
+## Working style
+
+- Small, focused PRs, following `.github/pull_request_template.md`. Say what was tested in game
+  (game build, emulator + version, VIper version, GPU, headset/runtime) or "builds only".
+- You can't run the game. Don't claim something works in game unless a human tested it; say what
+  a tester should check and which log lines (`<game>\mods\viper_vr.log`,
+  `viper_vr_host.log`) prove it.
+- New behaviour goes behind a setting (in `viper_vr.toml` / `viper_vr_host.toml`, documented in
+  the example file) when it could break existing setups.
+- Code comments and log lines in English. Issues and PRs in English or Spanish.
+- Run `cargo fmt` and `cargo clippy` in each crate before committing.
+- Before a PR, use the `vr-reviewer` agent (`.claude/agents/vr-reviewer.md`) or `/review-vr`.

@@ -46,3 +46,11 @@ game build, Darner version, VIper version, GPU, headset and runtime.
 
 - One topic per PR, with a clear description and how you tested it.
 - By opening a PR you agree your contribution is licensed under GPL-3.0-or-later.
+
+## Using Claude Code or other AI agents
+
+You're welcome to help with an AI coding agent. The repo has [CLAUDE.md](CLAUDE.md) (project
+context and hard rules, also read by other agents through AGENTS.md), a `vr-reviewer` agent and a
+`/review-vr` command in `.claude/`. Open Claude Code in the repo folder and it picks them up. You
+are responsible for what you submit: review the diff yourself, and say in the PR what was tested
+in game and what was only built.
